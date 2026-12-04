@@ -1,0 +1,23 @@
+# LF in the repository and in every checkout, on every OS
+* text=auto eol=lf
+
+# Binary files: never touch their bytes
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.onnx binary
+*.bin binary
+*.parquet binary
+*.pdf binary
+*.pptx binary
+*.mp4 binary
+*.zip binary
+*.pt binary
+*.pth binary
+*.ckpt binary
+*.safetensors binary
+*.npy binary
+*.npz binary

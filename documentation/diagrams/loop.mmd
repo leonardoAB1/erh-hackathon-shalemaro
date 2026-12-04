@@ -1,0 +1,8 @@
+flowchart LR
+    top[Top camera] --> det[Anomalib detect]
+    side[Side camera] --> det
+    wrist[Wrist camera] --> pol
+    det --> sel[Policy select]
+    sel --> pol[ACT policy]
+    pol --> arm[SO-101 arm]
+    arm --> top

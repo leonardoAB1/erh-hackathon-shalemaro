@@ -1,0 +1,39 @@
+{
+  // Pixi default environment. On Windows pick
+  // code/.pixi/envs/default/python.exe once with "Python: Select
+  // Interpreter". Run `pixi install` in code/ first.
+  "python.defaultInterpreterPath": "${workspaceFolder}/code/.pixi/envs/default/bin/python",
+  "python.analysis.extraPaths": ["${workspaceFolder}/code"],
+
+  // Tests live in code/tests and run from code/
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.cwd": "${workspaceFolder}/code",
+  "python.testing.pytestArgs": ["tests"],
+
+  // Ruff is the formatter and linter; 80 columns everywhere
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.rulers": [80]
+  },
+  // Use the ruff from the pixi environment so the editor matches
+  // `pixi run lint` and CI
+  "ruff.importStrategy": "fromEnvironment",
+  "[markdown]": {
+    "editor.rulers": [80]
+  },
+
+  // Keep environments, recordings and other worktrees out of search
+  "search.exclude": {
+    "**/.pixi": true,
+    "data": true,
+    "worktrees": true
+  },
+  "files.watcherExclude": {
+    "**/.pixi/**": true,
+    "data/**": true,
+    "worktrees/**": true
+  },
+  "python.analysis.exclude": ["**/.pixi", "data", "worktrees"]
+}

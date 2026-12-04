@@ -1,0 +1,46 @@
+# Recorded episodes, images, video and exports stay local
+data/
+datasets/
+outputs/
+*.mp4
+*.parquet
+
+# Model weights and checkpoints; shipped OpenVINO IR goes in code/models/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.bin
+*.xml
+!code/models/**/*.xml
+!code/models/**/*.bin
+
+# Secrets / tokens
+.env
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Git worktrees (one per branch, see AGENTS.md)
+worktrees/
+
+# OS metadata
+.DS_Store
+
+# Personal agent notes (any tool)
+*.local.md
+
+# Worktree folders created by agent tools (outside the convention)
+.claude/worktrees/
+
+# Pixi environments and tool caches
+.pixi/
+.ruff_cache/
+
+# Jupyter checkpoints (can hold notebook outputs)
+.ipynb_checkpoints/
