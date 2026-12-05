@@ -103,6 +103,26 @@ train on our data only. A model that also uses theirs goes in
 `models/anomalib-mixed/`, and the bench reports scores per source
 (`quadcore_test_F1` next to our `test_F1`), never pooled.
 
+First run, 2026-12-05, on the station. Gripper camera, PatchCore, FP16
+IR, 256x256 input, exported from `lego-t1-dataset/runs/gripper/Patchcore`.
+F1 and accuracy are the same on CPU, GPU and NPU:
+
+| Brick | Test set | Images (bad) | F1 | Accuracy | p50 CPU / GPU / NPU |
+|---|---|---|---|---|---|
+| red_short | ours, defect_fake | 10 (5) | 0.667 (NPU 0.769) | - | 124 / 7.8 / 84 ms |
+| red_short | quadcore, defect_real | 362 (135) | 0.543 | 0.373 | 91 / 6.9 / 132 ms |
+| blue_short | ours, defect_fake | 10 (5) | 0.571 (GPU, NPU 0.333) | - | 92 / 5.8 / 70 ms |
+| blue_short | quadcore, good only | 239 (0) | - | 1.000 | 94 / 7.1 / 71 ms |
+
+- Our blue_short model calls all 239 of Quad Core's good crops good, so
+  it carries over to their camera
+- Our red_short model scores every Quad Core crop at 1.0, good or bad
+  (AUROC 0.5): their red brick and light are out of its range, so no
+  threshold fixes it. It is also borderline on our own good test crops
+  (median score 0.544 against a threshold of 0.5)
+- The normalisation is baked into the IR, so only clipped 0..1 scores
+  come out. Threshold tuning on external data needs the raw score
+
 ## Defect type
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
