@@ -44,3 +44,6 @@ pixi run test
   and the motor ID fix
 - [documentation/setup.md](documentation/setup.md): one-command setup of the
   station and your own laptop, links to every official guide
+- [Data and backup](documentation/setup.md#data-and-backup): where recordings,
+  depth and logs live on the station, and their Hugging Face backup
+  [leonardoAB/shalemaro-data](https://huggingface.co/datasets/leonardoAB/shalemaro-data)
