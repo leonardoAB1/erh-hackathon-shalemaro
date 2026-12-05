@@ -3,15 +3,17 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 /* Each part reacts to its own space, not the window: container queries on
    the work area (main and cameras), the process panel and the deck. */
-@custom-variant short (@container process (max-height: 620px));
+@custom-variant short (@container process (max-height: 38.75rem));
 /* The compact deck: small or low deck, pictures and titles only. */
-@custom-variant compact (@container deck (max-width: 900px) or (max-height: 470px));
+@custom-variant compact (@container deck (max-width: 56.25rem) or (max-height: 29.375rem));
 /* Tall and narrow work area, like half a screen: cameras under the map. */
 @custom-variant tall (@container work (max-aspect-ratio: 5/4));
 /* Wide and short work area: one camera at a time, chosen by tabs. */
-@custom-variant squat (@container work (max-height: 600px) and (min-aspect-ratio: 5/4));
+@custom-variant squat (@container work (max-height: 37.5rem) and (min-aspect-ratio: 5/4));
 /* A wide process panel: last events beside the deck, not under it. */
 @custom-variant side (@container process (min-aspect-ratio: 2/1));
+/* A broad deck tile: the chip goes beside the drawing, not over it. */
+@custom-variant broad (@container tile (min-aspect-ratio: 8/5));
 
 /* ISA-101: neutral greys, one calm accent for selection and primary
    actions, saturated colour only for states and alarms. */
@@ -88,12 +90,13 @@
   --color-draw: var(--draw);
   --color-draw-fill: var(--draw-fill);
   --color-video: var(--video);
-  /* The only type sizes: 12, 14, 16, 20 and 28 px. */
+  /* The only type sizes: 12, 14, 16, 20 and 28 px at 1920x1080, all in
+     rem so they grow with the window. */
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
-  --text-xl: clamp(1.125rem, 0.9rem + 0.4vw, 1.25rem);
-  --text-big: clamp(1.375rem, 0.9rem + 0.9vw, 1.75rem);
+  --text-xl: 1.25rem;
+  --text-big: 1.75rem;
   --text-big--line-height: 1.1;
 }
 
@@ -103,9 +106,11 @@ body,
   height: 100%;
 }
 
-/* 16 px up to full HD, a little larger on big screens. */
+/* The whole UI scales like a slide: every size is in rem, and the root
+   font follows the limiting window side. 16 px at 1920x1080, 21 px at
+   2560x1460, never under 16 px so body text stays readable. */
 html {
-  font-size: clamp(16px, 8px + 0.4vw, 19px);
+  font-size: clamp(16px, min(1.48vh, 0.833vw), 26px);
 }
 
 /* The work area: main panel, run bar and cameras. */
@@ -135,6 +140,29 @@ html {
 
 .deck {
   container: deck / size;
+}
+
+/* A deck tile, and the drawing area inside it that the drawing fills. */
+.tile {
+  container: tile / size;
+}
+
+.draw {
+  container: draw / size;
+}
+
+/* Inspect: the camera right above the score, one group as wide as the
+   drawing area allows while both fit its height. */
+.inspect-group {
+  --score-h: 5rem;
+  width: clamp(min(100cqw, 10rem), (100cqh - var(--score-h)) * 100 / 64,
+    100cqw);
+}
+
+.inspect-group > svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 100 / 64;
 }
 
 body {
@@ -231,7 +259,7 @@ body {
 
 .spot-label {
   fill: var(--mute);
-  font: 7px var(--font-sans);
+  font: 9px var(--font-sans);
   text-anchor: middle;
 }
 
@@ -259,12 +287,12 @@ body {
 .events-list {
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(4, 22px);
+  grid-template-rows: repeat(4, 1.375rem);
 }
 
-@container process (max-height: 620px) {
+@container process (max-height: 38.75rem) {
   .events-list {
-    grid-template-rows: repeat(3, 20px);
+    grid-template-rows: repeat(3, 1.25rem);
   }
 }
 
@@ -272,6 +300,6 @@ body {
   .events-list {
     grid-auto-flow: row;
     grid-template-rows: none;
-    grid-auto-rows: 22px;
+    grid-auto-rows: 1.375rem;
   }
 }

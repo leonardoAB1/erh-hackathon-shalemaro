@@ -33,7 +33,7 @@ export function QuestionCard({ snapshot, send }: {
       'flex items-center gap-4 rounded-md border border-accent',
       'bg-accent-tint px-4 py-3',
     )}>
-      <CircleHelp size={28} className="shrink-0 text-accent" aria-hidden />
+      <CircleHelp size="1.75rem" className="shrink-0 text-accent" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="truncate text-base font-bold">{question.text}</p>
         <p className="text-sm text-mute">
@@ -65,7 +65,7 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
         const active = status === 'active' || status === 'held'
         return (
           <li key={step} title={STEP_WORDS[step]} className={cn(
-            'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-sm',
+            'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-base',
             active && '@max-[56rem]:col-span-3',
             active ? 'border-accent' : status === 'done' ? 'border-draw'
               : 'border-line',
@@ -75,22 +75,22 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
               'whitespace-nowrap',
               active && 'font-bold')}>
               {status === 'done' && (
-                <Check size={14} className="shrink-0 text-ok"
+                <Check size="1rem" className="shrink-0 text-ok"
                   aria-label="Done" />
               )}
               {active && (
-                <Play size={14} fill="currentColor"
+                <Play size="1rem" fill="currentColor"
                   className="shrink-0 text-accent" aria-label="Running" />
               )}
               {!active && status !== 'done' && (
-                <Circle size={14} className="shrink-0" aria-label="Next" />
+                <Circle size="1rem" className="shrink-0" aria-label="Next" />
               )}
-              <span className={cn('min-w-0 truncate leading-4',
+              <span className={cn('min-w-0 truncate leading-5',
                 !active && '@max-[56rem]:hidden')}>
                 {STEP_WORDS[step]}
               </span>
             </span>
-            <span className={cn('flex h-4 items-center gap-1 text-xs',
+            <span className={cn('flex h-5 items-center gap-1 text-sm',
               'text-mute tabular-nums compact:hidden @max-[68rem]:hidden')}>
               {view?.latency_ms != null && (
                 <span className="truncate">
@@ -124,7 +124,7 @@ export function EventsCard({ snapshot, receivedMs }: {
         aria-pressed={all}
         className="inline-flex cursor-pointer items-center gap-1 text-xs text-mute hover:text-ink">
         {all ? 'Fewer' : 'All'}
-        <ChevronDown size={12} aria-hidden
+        <ChevronDown size="0.75rem" aria-hidden
           className={cn(all && 'rotate-180')} />
       </button>
     }>
@@ -140,9 +140,9 @@ export function EventsCard({ snapshot, receivedMs }: {
               <span className="font-mono text-xs text-mute">
                 {clock(toWall(e.time, snapshot, receivedMs))}
               </span>
-              {e.kind === 'fallback' && <Shuffle size={14} aria-hidden />}
+              {e.kind === 'fallback' && <Shuffle size="0.875rem" aria-hidden />}
               {e.kind === 'step_failed'
-                && <TriangleAlert size={14} aria-hidden />}
+                && <TriangleAlert size="0.875rem" aria-hidden />}
               <span className="truncate">{e.text}</span>
             </li>
           )

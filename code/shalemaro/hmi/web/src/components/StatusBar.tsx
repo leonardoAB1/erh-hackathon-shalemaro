@@ -97,7 +97,7 @@ export function StatusBar({ hmi, theme, toggleTheme }: {
             'hidden h-8 cursor-pointer items-center gap-1 rounded border',
             'border-line px-2 text-sm text-mute hover:text-ink',
             '@max-[74rem]:inline-flex')}>
-            Details <ChevronDown size={14} aria-hidden />
+            Details <ChevronDown size="0.875rem" aria-hidden />
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={6} className={cn(
@@ -113,8 +113,8 @@ export function StatusBar({ hmi, theme, toggleTheme }: {
           <button type="button" onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
             className="inline-flex size-8 cursor-pointer items-center justify-center rounded border border-line text-mute hover:text-ink">
-            {theme === 'dark' ? <Sun size={16} aria-hidden />
-              : <Moon size={16} aria-hidden />}
+            {theme === 'dark' ? <Sun size="1rem" aria-hidden />
+              : <Moon size="1rem" aria-hidden />}
           </button>
         </Tip>
         <button type="button" onClick={() => hmi.send('estop')}
@@ -126,7 +126,7 @@ export function StatusBar({ hmi, theme, toggleTheme }: {
             'tracking-wider text-white hover:brightness-110',
             'disabled:cursor-not-allowed disabled:opacity-50',
           )}>
-          <Square size={20} fill="currentColor" aria-hidden /> STOP
+          <Square size="1.25rem" fill="currentColor" aria-hidden /> STOP
         </button>
       </div>
     </header>

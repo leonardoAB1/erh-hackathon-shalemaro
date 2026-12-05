@@ -54,9 +54,11 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
 
 ## Any window size
 
-Each part reacts to its own space through container queries, not the
-window: the work area (main panel and cameras), the process panel, the
-deck and each tile.
+The whole UI scales like a slide: every size is in rem and the root font
+follows the window's limiting side (16 px at 1920x1080, 21 px at
+2560x1460, never under 16 px). On top of that, each part reacts to its
+own space through container queries, not the window: the work area (main
+panel and cameras), the process panel, the deck and each tile.
 
 - Tall and narrow (half a screen): the cameras leave the side column and
   sit in a row under the deck, which gets the full width.
@@ -64,9 +66,14 @@ deck and each tile.
   events beside the deck instead of under it.
 - A narrow status bar folds Mode, Block and Devices into Details; Machine,
   Alarms and STOP always show.
+- Each tile is a title, the drawing filling the middle and the state
+  under it. The count chip sits in the drawing's top right corner, or
+  beside the drawing in a broad tile. Inspect draws the camera right
+  above the score, one group, with the held brick under the lenses.
+- The Home strip is as high as its content: the travel box, the motion
+  state and the step track.
 - A small deck hides the state lines; the Home strip drops its state text
-  and step times when it is narrow. Pictures scale with their tile.
-- Type grows a little above full HD (the root size is a clamp()).
+  and step times when it is narrow.
 
 ## Files
 

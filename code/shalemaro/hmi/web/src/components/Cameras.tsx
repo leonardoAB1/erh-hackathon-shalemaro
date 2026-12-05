@@ -71,7 +71,7 @@ function Stream({ cam, title, mock, now, fit = 'cover' }: {
       </span>
       {broken && (
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-sm text-white/80">
-          <VideoOff size={24} aria-hidden />
+          <VideoOff size="1.5rem" aria-hidden />
           No signal
         </div>
       )}
@@ -139,7 +139,7 @@ export function Cameras({ hmi, focus, setFocus }: {
               {rate && (
                 <span className={cn('inline-flex items-center gap-1 text-xs',
                   'whitespace-nowrap text-ok @max-[17rem]:hidden')}>
-                  <Play size={10} fill="currentColor" aria-hidden /> {rate}
+                  <Play size="0.625rem" fill="currentColor" aria-hidden /> {rate}
                 </span>
               )}
               {cam === asked && (
@@ -169,7 +169,7 @@ export function Cameras({ hmi, focus, setFocus }: {
                 {CAMERAS.find(([c]) => c === big)?.[1]}
               </Dialog.Title>
               <Dialog.Close aria-label="Close" className="cursor-pointer text-mute hover:text-ink">
-                <X size={16} aria-hidden />
+                <X size="1rem" aria-hidden />
               </Dialog.Close>
             </header>
             {big && (

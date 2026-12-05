@@ -4,8 +4,9 @@
 // width strip, the base the arm leaves from to reach any station. Narrow:
 // pick area, gripper and inspect, then the trays in a row, then Home.
 // Tiles move to their new place when the arrangement changes. Each tile
-// draws its station from above; the active tile is framed, a tile with an
-// alert turns amber. No lines, no moving token.
+// is a title, its station drawn from above filling the middle, and the
+// state under it; the Home strip is as high as its content. The active
+// tile is framed, a tile with an alert turns amber.
 import * as Popover from '@radix-ui/react-popover'
 import { motion } from 'framer-motion'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -22,11 +23,9 @@ import {
 } from './schematics'
 import { StepTrack } from './cards'
 import { StationWindow } from './StationWindow'
-import { deviation, skillWord, stateWord } from './words'
+import { deviation, isHolding, skillWord, stateWord } from './words'
 
 const GRASP_TRIES = 3
-/** Steps in which the inspect camera has the brick in view. */
-const SEEN = ['identify', 'inspect', 'decide', 'ask']
 /** Steps in which the chosen tray says it is next or being placed. */
 const SORTING = ['decide', 'ask', 'place']
 const TRAY_ORDER: Record<string, number> = {
@@ -39,15 +38,13 @@ const TRAY_ORDER: Record<string, number> = {
 const WIDE_ASPECT = 1.45
 /** Wide columns, in shares: pick area, gripper, inspect, trays. */
 const WIDE_SHARES = [3, 2, 2, 2]
-/** The wide Home strip, as a share of one tray row per tray. */
-const WIDE_ARM_PER_TRAY = 0.32
 const TILE_MOVE_S = 0.35
 /** Middle row widths, in shares: the pick area is the widest station. */
 const PICK_SHARE = 2
 const GRIPPER_SHARE = 1
 const INSPECT_SHARE = 1
-/** Row heights, in shares: the stations, the trays, the Home strip. */
-const ARM_ROW = 0.65
+/** Row heights, in shares: the stations and the trays. The Home strip
+ * is as high as its content. */
 const MIDDLE_ROW = 1.25
 const TRAY_ROW = 1
 
@@ -72,7 +69,7 @@ function wideLayout(middle: Station[], trays: Station[], arm?: Station) {
     [...top, ...cells(`t${r}`, trayShare)].join(' '))
   if (arm) areas.push(cells('arm', cols).join(' '))
   const heights = [`repeat(${rows}, minmax(0, 1fr))`,
-    arm ? `minmax(0, ${rows * WIDE_ARM_PER_TRAY}fr)` : null]
+    arm ? 'auto' : null]
   return { areas: areas.map((r) => `"${r}"`).join(' '), cols,
     rows: heights.filter(Boolean).join(' ') }
 }
@@ -93,16 +90,16 @@ function layout(middle: Station[], trays: Station[], arm?: Station) {
     trays.length ? row(trays.map((_, i) => [`t${i}`, cols / per])) : null,
     arm ? row([['arm', cols]]) : null,
   ].filter(Boolean).map((r) => `"${r}"`).join(' ')
-  const rows = [MIDDLE_ROW, trays.length ? TRAY_ROW : null,
-    arm ? ARM_ROW : null]
-    .filter((r) => r != null).map((r) => `minmax(0, ${r}fr)`).join(' ')
+  const rows = [MIDDLE_ROW, trays.length ? TRAY_ROW : null]
+    .filter((r) => r != null).map((r) => `minmax(0, ${r}fr)`)
+    .concat(arm ? ['auto'] : []).join(' ')
   return { areas, cols, rows }
 }
 
 function Chip({ value, caption }: { value: ReactNode, caption: string }) {
   return (
     <span className={cn(
-      'flex min-w-16 shrink-0 flex-col items-center justify-center',
+      'flex min-w-16 shrink-0 flex-col items-center justify-center bg-card',
       'rounded-[3px] border-[3px] border-accent px-2 py-1 compact:min-w-12',
     )}>
       <span className="text-big font-bold tabular-nums compact:text-xl">
@@ -113,20 +110,13 @@ function Chip({ value, caption }: { value: ReactNode, caption: string }) {
   )
 }
 
-function DeckTile({ station, title, tone, area, picture, lines, chip,
-  selected, wide, extra }: {
+function TileFrame({ station, tone, area, selected, className, children }: {
   station: Station
-  title: string
   tone: Tone
   area: string
-  picture: ReactNode
-  lines: ReactNode[]
-  chip?: ReactNode
   selected: boolean
-  /** Picture and state side by side, for the Home strip. */
-  wide?: boolean
-  /** More content after the state lines, in a wide tile. */
-  extra?: ReactNode
+  className?: string
+  children: ReactNode
 }) {
   return (
     <Popover.Trigger asChild>
@@ -135,41 +125,98 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
         transition={{ layout: { duration: TILE_MOVE_S, ease: 'easeInOut' } }}
         aria-label={`${station.label}. Open its window`}
         className={cn(
-          '@container relative min-h-0 min-w-0 cursor-pointer rounded-[3px]',
-          'border',
-          'border-line-strong bg-card text-left',
+          'relative min-h-0 min-w-0 cursor-pointer rounded-[3px] border',
+          'border-line-strong bg-card px-3 pt-2 pb-2.5 text-left',
           tone === 'active' && 'bg-accent-tint ring-2 ring-accent ring-inset',
           tone === 'alert' && 'bg-warn-tint ring-2 ring-warn ring-inset',
           selected && tone === 'plain' && 'border-ink',
+          className,
         )}>
-        <span className="absolute top-2 left-3 text-xs font-semibold text-mute">
-          {title}
-        </span>
-        <span className={cn('flex size-full min-h-0 items-center gap-4',
-          'px-4 pt-7 pb-3 compact:gap-3 compact:px-3 compact:pt-6',
-          'compact:pb-2')}>
-          <span className={cn('flex size-full min-h-0 min-w-0',
-            wide ? 'items-center gap-6' : 'flex-col items-center gap-1')}>
-            <span className={cn('flex min-h-0 items-center justify-center',
-              wide ? 'h-full' : 'w-full flex-1')}>
-              {picture}
-            </span>
-            <span className={cn('flex min-w-0 flex-col text-sm text-mute',
-              wide ? 'w-44 shrink-0 @max-[68rem]:w-auto'
-                : 'items-center text-center compact:hidden')}>
-              {lines.map((line, i) => (
-                <span key={i} className={cn('max-w-full truncate',
-                  wide && i > 0 && 'compact:hidden @max-[68rem]:hidden')}>
-                  {line}
-                </span>
-              ))}
-            </span>
-            {extra}
-          </span>
-          {chip}
-        </span>
+        {children}
       </motion.button>
     </Popover.Trigger>
+  )
+}
+
+function Title({ children }: { children: ReactNode }) {
+  return (
+    <span className="truncate text-xs font-semibold text-mute">
+      {children}
+    </span>
+  )
+}
+
+/** A station tile: title, the drawing filling the middle, the state
+ * under it. The chip sits in the drawing's top right corner, or beside
+ * the drawing when the tile is broad. */
+function DeckTile({ station, title, tone, area, picture, lines, chip,
+  selected }: {
+  station: Station
+  title: string
+  tone: Tone
+  area: string
+  picture: ReactNode
+  lines: ReactNode[]
+  chip?: ReactNode
+  selected: boolean
+}) {
+  return (
+    <TileFrame station={station} tone={tone} area={area} selected={selected}
+      className="tile grid grid-rows-[auto_minmax(0,1fr)_auto] gap-1">
+      <Title>{title}</Title>
+      <span className="relative flex min-h-0 min-w-0 gap-3">
+        <span data-drawing-area
+          className={cn('draw flex min-h-0 min-w-0 flex-1 items-center',
+            'justify-center overflow-hidden')}>
+          {picture}
+        </span>
+        {chip && (
+          <span className={cn('absolute top-0 right-0',
+            'broad:static broad:self-center')}>
+            {chip}
+          </span>
+        )}
+      </span>
+      <span className={cn('flex min-w-0 flex-col items-center text-center',
+        'text-sm text-mute compact:hidden')}>
+        {lines.map((line, i) => (
+          <span key={i} className="max-w-full truncate empty:hidden">
+            {line}
+          </span>
+        ))}
+      </span>
+    </TileFrame>
+  )
+}
+
+/** The Home strip: as high as its content. The travel box, where the arm
+ * is now, then the motion state and the step track. */
+function ArmTile({ station, tone, selected, picture, lines, track }: {
+  station: Station
+  tone: Tone
+  selected: boolean
+  picture: ReactNode
+  lines: ReactNode[]
+  track: ReactNode
+}) {
+  return (
+    <TileFrame station={station} tone={tone} area="arm" selected={selected}
+      className="@container flex flex-col gap-1">
+      <Title>Home and arm</Title>
+      <span className="flex min-w-0 items-center gap-6 compact:gap-4">
+        {picture}
+        <span className={cn('flex w-52 min-w-0 shrink-0 flex-col text-sm',
+          'text-mute @max-[68rem]:w-auto')}>
+          {lines.map((line, i) => (
+            <span key={i} className={cn('max-w-full truncate',
+              i > 0 && 'compact:hidden @max-[68rem]:hidden')}>
+              {line}
+            </span>
+          ))}
+        </span>
+        {track}
+      </span>
+    </TileFrame>
   )
 }
 
@@ -210,6 +257,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   const block = snapshot.block
   const live = snapshot.run_state !== 'idle'
   const step = snapshot.step
+  const held = isHolding(snapshot)
 
   const tone = (station: Station): Tone => {
     if (deviation(station, snapshot, stationSteps(snapshot, station.id))) {
@@ -232,21 +280,16 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
       case 'pick_area':
       case 'input_tray':
         return <DeckTile {...common}
-          picture={<span className="aspect-square h-full max-w-full">
-            <PickSchematic count={station.count}
-              picking={step === 'pick'} brick={block?.brick} />
-          </span>}
+          picture={<PickSchematic count={station.count}
+            picking={step === 'pick'} brick={block?.brick} />}
           lines={[alert ?? word]}
           chip={<Chip value={station.count} caption="left" />} />
       case 'gripper': {
-        const holding = word === 'Holding' || word === 'Checking'
         const tries = block?.grasp_attempts ?? 0
         return <DeckTile {...common}
-          picture={<span className="aspect-square h-full max-w-full">
-            <GripperSchematic holding={holding}
-              brick={block?.brick ?? null}
-              active={common.tone === 'active'} />
-          </span>}
+          picture={<GripperSchematic holding={held}
+            brick={block?.brick ?? null}
+            active={common.tone === 'active'} />}
           lines={[alert ?? (tries && word !== 'Empty'
             ? `Try ${tries} of ${GRASP_TRIES}, ${word.toLowerCase()}`
             : word)]}
@@ -254,23 +297,18 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
             caption="block" /> : undefined} />
       }
       case 'inspect':
+        // Camera and score as one group, as wide as the tile allows.
         return <DeckTile {...common}
-          picture={<span className={cn('flex size-full min-h-0 max-w-72',
-            'flex-col items-center justify-center gap-2')}>
-            <span className="flex min-h-0 w-full flex-1 justify-center">
-              <CameraSchematic looking={running != null}
-                brick={SEEN.includes(step ?? '') ? block?.brick ?? null
-                  : null} />
-            </span>
+          picture={<span className="inspect-group flex flex-col gap-2">
+            <CameraSchematic looking={running != null}
+              brick={held ? block?.brick ?? null : null} />
             <ScoreBar block={block} />
           </span>}
           lines={[alert ?? word, block?.defect_type ?? '']} />
       default:
         return <DeckTile {...common}
-          picture={<span className="aspect-square h-full max-w-full">
-            <TraySchematic count={station.count} tag={station.tag}
-              bricks={trayBricks[station.id] ?? []} />
-          </span>}
+          picture={<TraySchematic count={station.count} tag={station.tag}
+            bricks={trayBricks[station.id] ?? []} />}
           lines={[alert ?? (block?.target_station === station.id && live
             && SORTING.includes(step ?? '') ? word : 'Waiting')]}
           chip={<Chip value={station.count} caption="placed" />} />
@@ -282,10 +320,10 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
     const away = snapshot.step != null
       && !['home', 'log'].includes(snapshot.step)
     const mode = snapshot.strategy_modes[view?.step ?? 'pick']
-    return <DeckTile station={station} area="arm" title="Home and arm" wide
-      tone={tone(station)} selected={openId === station.id}
+    return <ArmTile station={station} tone={tone(station)}
+      selected={openId === station.id}
       picture={<TravelBox snapshot={snapshot} last={armAt.current} />}
-      extra={<StepTrack snapshot={snapshot} />}
+      track={<StepTrack snapshot={snapshot} />}
       lines={[
         <span key="at" className="text-base font-semibold text-ink">
           {away ? 'Away' : 'Home'}

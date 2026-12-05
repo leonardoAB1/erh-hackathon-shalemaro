@@ -104,7 +104,7 @@ export function StationWindow({ station, snapshot, hmi, onShowCamera,
           <h3 className="text-base font-bold">{station.label}</h3>
           <Popover.Close aria-label="Close"
             className="cursor-pointer rounded p-1 text-mute hover:text-ink">
-            <X size={16} aria-hidden />
+            <X size="1rem" aria-hidden />
           </Popover.Close>
         </header>
 
@@ -181,7 +181,7 @@ export function StationWindow({ station, snapshot, hmi, onShowCamera,
         </div>
 
         <Button onClick={() => onShowCamera(station.camera)}>
-          <Video size={16} aria-hidden /> Show camera
+          <Video size="1rem" aria-hidden /> Show camera
         </Button>
       </Popover.Content>
     </Popover.Portal>

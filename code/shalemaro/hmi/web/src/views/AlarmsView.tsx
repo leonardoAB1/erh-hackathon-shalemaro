@@ -46,7 +46,7 @@ export function AlarmsView({ hmi }: { hmi: Hmi }) {
                 {a.acked ? 'Seen' : 'New'}{a.active ? '' : ', solved'}
               </td>
               <td className="py-2 text-right">
-                {a.acked ? <Check size={16} className="inline text-mute"
+                {a.acked ? <Check size="1rem" className="inline text-mute"
                   aria-label="Seen" /> : (
                   <Button onClick={() => send('ack', { alarm_id: a.id })}>
                     OK, seen

@@ -201,7 +201,7 @@ export function VerdictMark({ verdict }: { verdict: Verdict | null }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 font-semibold',
       verdict === 'bad' ? 'text-bad' : 'text-ink')}>
-      <Icon size={18} strokeWidth={2.25} aria-hidden />
+      <Icon size="1.125rem" strokeWidth={2.25} aria-hidden />
       {word}
     </span>
   )
@@ -248,8 +248,9 @@ const RIM_R = 40
 const INNER = 50
 const GLYPHS_SHOWN = 24
 const MIN_COLS = 3
-/** Where the AprilTag sits on the rim, in degrees from 12 o'clock. */
-const TAG_AT = 45
+/** Where the AprilTag sits on the rim, in degrees from 12 o'clock: top
+ * left, clear of the count chip in the top right corner. */
+const TAG_AT = -45
 const TAG = 13
 
 /** A round plate from above with its AprilTag on the rim, labelled with
@@ -296,7 +297,8 @@ export function TraySchematic({ count, bricks, tag }: {
             className="tag-inner" />
           <rect x={-TAG / 4} y={-TAG / 4} width={TAG / 4} height={TAG / 4}
             className="tag-outer" />
-          <text x={TAG / 2 + 2} y={-TAG / 2 + 1} className="tag-label">
+          <text x={-TAG / 2 - 2} y={-TAG / 2 + 1} className="tag-label"
+            textAnchor="end">
             {tag}
           </text>
         </g>
@@ -393,7 +395,7 @@ export function TravelBox({ snapshot, last }: {
   last: string | null
 }) {
   return (
-    <span className="@container block aspect-[2/1] h-full max-w-full">
+    <span className="@container block aspect-[2/1] h-[6.5rem] shrink-0">
       <ArmView all={spots(snapshot.stations)} at={last} />
     </span>
   )
