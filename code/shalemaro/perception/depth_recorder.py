@@ -127,14 +127,23 @@ def record(serial: str, fps: float, stop: threading.Event) -> None:
     writer = ChunkWriter(depth_dir() / serial)
     period = 1.0 / fps
     warned_no_depth = False
+    last_error = ""
     while not stop.is_set():
-        camera = make_subscriber(serial)
         try:
+            camera = make_subscriber(serial)
             camera.connect(timeout=RETRY_SECONDS)
-        except Exception:  # noqa: BLE001
-            # Studio has this camera closed; wait for it to open again.
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as error:  # noqa: BLE001
+            # Studio has this camera closed; wait for it to open again. The
+            # transport can raise panic errors that are not an Exception.
+            name = type(error).__name__
+            if name != last_error:
+                print(f"{serial}: waiting for Studio ({name})")
+                last_error = name
             time.sleep(RETRY_SECONDS)
             continue
+        last_error = ""
         print(f"{serial}: attached")
         last = 0.0
         try:
@@ -160,7 +169,9 @@ def record(serial: str, fps: float, stop: threading.Event) -> None:
                 )
                 if written:
                     print(f"{serial}: wrote {written.name}")
-        except Exception as error:  # noqa: BLE001
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as error:  # noqa: BLE001
             # Studio closed the camera; keep what we have and reattach.
             print(f"{serial}: detached ({type(error).__name__})")
         finally:
