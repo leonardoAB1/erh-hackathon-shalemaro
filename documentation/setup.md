@@ -81,6 +81,29 @@ see the logs, `tmux kill-session -t studio` to stop.
 
 Keep the laptop on the charger.
 
+## Monitoring
+
+`scripts/studio.sh` also starts the system monitor, so data is recorded from
+the first minute. It writes to `data/monitor/` (never committed):
+
+- `monitor-<start>.csv`, one row per second: energy and power per RAPL domain
+  (package, cores, GPU), temperatures, CPU load and frequency, GPU frequency,
+  NPU busy share, memory
+- `steps.csv`, one row per timed inference step, from code wrapped in
+  `shalemaro.bench.timing.step(model, device, precision)`
+- `trials.csv`, one row per handled block, from
+  `shalemaro.bench.trials.log_trial`
+
+Run it alone with `pixi run monitor` in `code/`. Print the KPIs for a run:
+
+```
+pixi run summary --since 2026-12-05T14:00 --until 2026-12-05T15:00
+```
+
+Times are UTC. Set `SHALEMARO_DATA_DIR` to the main folder's `data/` to share
+one log folder across worktrees. RAPL energy needs the udev rule from
+`setup_station.sh`; without it the monitor runs and leaves out energy.
+
 ## Your own laptop
 
 Linux or macOS:

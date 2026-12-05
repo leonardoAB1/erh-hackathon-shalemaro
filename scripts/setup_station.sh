@@ -37,6 +37,12 @@ for group in dialout video plugdev render; do
     fi
 done
 
+step "RAPL energy readable without root (for the monitor)"
+echo 'ACTION=="add", SUBSYSTEM=="powercap", RUN+="/bin/chmod 0444 /sys%p/energy_uj"' \
+    | sudo tee /etc/udev/rules.d/90-rapl-energy.rules >/dev/null
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=powercap --action=add
+
 step "Tailscale"
 if ! has tailscale; then
     curl -fsSL https://tailscale.com/install.sh | sh
