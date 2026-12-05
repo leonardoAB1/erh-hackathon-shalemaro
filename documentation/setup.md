@@ -119,8 +119,10 @@ folder, `~/shalemaro-data` (`SHALEMARO_DATA_DIR`):
 - `monitor/`: the monitoring logs
 
 `scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
-is uploaded to a private Hugging Face dataset, by default
-`<HF user>/shalemaro-data` (set `SHALEMARO_HF_REPO` for a team organization).
+is uploaded to the private Hugging Face dataset
+[leonardoAB/shalemaro-data](https://huggingface.co/datasets/leonardoAB/shalemaro-data)
+(the default `<HF user>/shalemaro-data` of the logged-in account; set
+`SHALEMARO_HF_REPO` to use another).
 Only changed files are uploaded; caches stay out.
 
 Once per station, log in with a Hugging Face **write** token
