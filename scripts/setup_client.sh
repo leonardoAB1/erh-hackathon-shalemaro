@@ -21,7 +21,8 @@ mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 if [ ! -f "$KEY" ]; then
     ssh-keygen -t ed25519 -f "$KEY" -N "" -C "shalemaro"
 fi
-echo "Send this public key to whoever manages the station:"
+echo "Add this key to GitHub (https://github.com/settings/keys) to push from"
+echo "the station; the station itself is reached with Tailscale SSH:"
 cat "$KEY.pub"
 
 step "SSH config entry: shalemaro"

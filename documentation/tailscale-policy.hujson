@@ -12,4 +12,15 @@
     "grants": [
         {"src": ["autogroup:member"], "dst": ["tag:station"], "ip": ["*"]},
     ],
+
+    // Tailscale SSH into the station as any non-root user; the tailnet
+    // login replaces SSH keys.
+    "ssh": [
+        {
+            "action": "accept",
+            "src":    ["autogroup:member"],
+            "dst":    ["tag:station"],
+            "users":  ["autogroup:nonroot"],
+        },
+    ],
 }
