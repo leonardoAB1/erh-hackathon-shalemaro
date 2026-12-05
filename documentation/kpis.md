@@ -81,6 +81,29 @@ dedicated test.
   listed
 - How: hold back one defect type entirely
 
+### Defect type
+
+See [architecture.md](architecture.md#defect-type).
+
+**Type accuracy** (% on known types).
+- What: share of defective blocks whose type is named correctly
+- Why: the type drives sorting by rule and the defect Pareto; a wrong type
+  sends a block to the wrong bowl or misleads production
+- How: labelled defective blocks, type column added to the trial log note
+
+**Unknown-type rejection** (%).
+- What: share of blocks with a defect type never seen in training that are
+  marked `unknown` instead of a wrong known type
+- Why: a factory meets new defects; the cell must flag them, not mislabel
+  them
+- How: hold back one defect type from the examples
+
+**Type latency** (ms per block).
+- What: time the type step adds after detection, per device
+- Why: shows the extra insight costs little cycle time when it runs on the
+  NPU
+- How: step timer around the type step
+
 ### Intel tech integration (25 points)
 
 **Device placement map**.
