@@ -239,6 +239,60 @@ scripts/hmi.sh --fake     # fake cell on the station screen
   `steps.csv`, `cycles.csv` and `trials*.csv`. Keep `pixi run monitor`
   running (`scripts/studio.sh` does)
 
+## Studio bridge: the HMI drives the arm through Studio
+
+Studio owns the arm and the cameras. The HMI does not open the serial port
+itself: it holds one Studio runtime session
+(`ws://localhost:7860/api/projects/<project>/runtime/ws`) for the whole run,
+through `shalemaro.policy.studio.StudioSession`. That session claims the
+robot and the cameras, so **while the HMI runs, the Studio UI must not hold
+a session on the same robot** (no Studio page on the robot's runtime,
+recording or teleoperation). Close those pages before starting the HMI, and
+stop the HMI before using them again.
+
+The learned skills (`ActPolicySkill`) load a model with `load_model` and run
+it with `set_control`. The classical skills (`StudioArm`) need a control
+Studio does not have, added by `scripts/patch_studio_targets.py`:
+
+- a `targets` control: the follower moves towards joint targets at most
+  `max_step` per tick
+- a `set_targets` command for it
+- a `release_torque` command: torque off on the follower, for the
+  emergency stop. The arm then goes limp and falls, so keep a hand under
+  it or park it first. It stays limp until the environment is loaded again
+
+`setup_station.sh` applies it. To apply it by hand, at the station, with
+Studio's backend stopped:
+
+```
+cd ~/erh-hackathon-shalemaro
+git pull
+python3 scripts/patch_studio_targets.py ~/physical-ai-studio
+# then start Studio again (scripts/studio.sh)
+```
+
+It prints which files it patched, or `Already patched`. If Studio's code
+changed, it stops with "Studio's code changed" and touches nothing. To undo,
+and always before updating Studio:
+`python3 scripts/patch_studio_targets.py ~/physical-ai-studio --revert`.
+
+**Emergency stop** (`shalemaro.policy.studio.emergency_stop`): sends
+`set_control null` (Studio stops the running control and holds the arm
+where it is) and then `release_torque` (torque off). Studio runs one command
+at a time, so a slow command already running (`load_model`,
+`load_environment`) delays both. The fallbacks, fastest first: close the HMI
+session (Studio stops the control; the follower holds with torque on),
+Ctrl+C in the HMI's terminal (same), and the arm's power switch.
+
+Find the ids the HMI needs (project, saved environment, model) over Studio's
+REST API, with the helpers in `shalemaro.policy.studio`:
+
+```
+curl -s localhost:7860/api/projects                       # id, name
+curl -s localhost:7860/api/projects/<project>/environments  # saved ones
+curl -s localhost:7860/api/projects/<project>/models        # id, backends
+```
+
 ## Offline depth extraction
 
 Use the overhead depth recording and the RGB-depth alignment manifest. Build a
