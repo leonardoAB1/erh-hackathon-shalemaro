@@ -122,6 +122,9 @@ folder, `~/shalemaro-data` (`SHALEMARO_DATA_DIR`):
 - `studio/`: Physical AI Studio's datasets, models, snapshots and database
   (`STORAGE_DIR` in Studio's `.env`, set by `setup_station.sh`)
 - `monitor/`: the monitoring logs
+- `system/`: the system log (kernel, drivers, services), exported from the
+  journal before each backup as `journal-<time>.log.gz` with only the
+  entries since the previous export
 
 `scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
 is uploaded to the private Hugging Face dataset

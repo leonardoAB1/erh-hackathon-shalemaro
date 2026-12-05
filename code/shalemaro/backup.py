@@ -1,7 +1,8 @@
 """Back up the station's data folder to a private Hugging Face dataset.
 
 The data folder holds everything worth keeping: Studio's datasets, models and
-database (`studio/`) and the monitoring logs (`monitor/`). It lives at
+database (`studio/`), the monitoring logs (`monitor/`) and the system log
+(`system/`, exported from the journal before each upload). It lives at
 SHALEMARO_DATA_DIR, `~/shalemaro-data` on the station.
 
     pixi run backup            # upload every 10 minutes until stopped
@@ -13,8 +14,12 @@ Unchanged files are not uploaded again; deleted files stay in the backup.
 """
 
 import argparse
+import gzip
 import os
+import shutil
+import subprocess
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -25,6 +30,11 @@ REPO_ENV = "SHALEMARO_HF_REPO"
 REPO_NAME = "shalemaro-data"
 REPO_TYPE = "dataset"
 DEFAULT_INTERVAL_S = 600
+SYSTEM_DIR = "system"
+CURSOR_FILE = ".journal-cursor"
+# On the first export, how far back to start; later exports continue from
+# the cursor, so each file holds only the entries since the last round.
+FIRST_EXPORT_SINCE = "-24h"
 # Regenerable or machine-specific: caches, partial downloads, live locks.
 IGNORE_PATTERNS = [
     "studio/cache/**",
@@ -32,6 +42,7 @@ IGNORE_PATTERNS = [
     "**/*.lock",
     "**/*.tmp",
     "**/__pycache__/**",
+    f"**/{CURSOR_FILE}",
 ]
 
 
@@ -52,6 +63,37 @@ def repo_id(api: HubApi) -> str:
     if configured:
         return configured
     return f"{api.whoami()['name']}/{REPO_NAME}"
+
+
+def export_journal(
+    folder: Path,
+    run: Callable[[list[str]], bytes] = lambda cmd: (
+        subprocess.run(cmd, check=True, capture_output=True).stdout
+    ),
+) -> Path | None:
+    """Writes the journal entries since the last export to a .log.gz file.
+
+    Returns the new file, or None when there was nothing new.
+    """
+    system = folder / SYSTEM_DIR
+    system.mkdir(parents=True, exist_ok=True)
+    cursor = system / CURSOR_FILE
+    cmd = [
+        "journalctl",
+        f"--cursor-file={cursor}",
+        "--output=short-iso",
+        "--no-pager",
+    ]
+    if not cursor.exists():
+        cmd.append(f"--since={FIRST_EXPORT_SINCE}")
+    text = run(cmd)
+    if not text.strip():
+        return None
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    out = system / f"journal-{stamp}.log.gz"
+    with gzip.open(out, "wb") as handle:
+        handle.write(text)
+    return out
 
 
 def back_up_once(api: HubApi, repo: str, folder: Path) -> None:
@@ -90,6 +132,8 @@ def main() -> None:
         try:
             # Resolved each round, so a login made later is picked up.
             repo = repo_id(api)
+            if shutil.which("journalctl"):
+                export_journal(folder)
             back_up_once(api, repo, folder)
             print(f"{datetime.now(UTC):%H:%M:%S} backup to {repo} done")
         except Exception as error:  # noqa: BLE001
