@@ -42,6 +42,12 @@ const BRICK_COLOURS: Record<string, string> = {
   orange: '#e06b1f',
   black: '#26262b',
   white: '#f2f2f2',
+  pink: '#e07aa8',
+  purple: '#7d4fb3',
+  brown: '#7a4b2a',
+  tan: '#d2b48c',
+  lime: '#9ccc3c',
+  dark: '#3a3a40',
   grey: '#8a8a94',
   gray: '#8a8a94',
 }
