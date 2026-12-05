@@ -89,7 +89,8 @@ See [architecture.md](architecture.md#defect-type).
 - What: share of defective blocks whose type is named correctly
 - Why: the type drives sorting by rule and the defect Pareto; a wrong type
   sends a block to the wrong bowl or misleads production
-- How: labelled defective blocks, type column added to the trial log note
+- How: `true_type` against `predicted_type` in the trial log;
+  `pixi run summary` prints it with the count per type
 
 **Unknown-type rejection** (%).
 - What: share of blocks with a defect type never seen in training that are
