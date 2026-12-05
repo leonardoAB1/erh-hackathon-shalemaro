@@ -18,7 +18,8 @@ bash scripts/studio.sh                  # Studio UI on localhost:3000
 ```
 
 In Studio: **Settings > Training Targets > Modal Provider > Deploy and
-connect**, and a read-only token in **Settings > General > Hugging Face**.
+connect** (see [Modal setup](#modal-setup)), and a read-only token in
+**Settings > General > Hugging Face**.
 
 Your own laptop, after accepting the `shalemaro-erh` GitHub invite, installing
 Tailscale and running `sudo tailscale up` (sign in with GitHub, pick
@@ -62,15 +63,19 @@ Then, by hand:
 1. Log out and in again, for access to the arms and cameras
 2. Join the team tailnet as the station (see [Team tailnet](#team-tailnet)):
    `sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro`
-3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
-   [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
-4. Modal (GPU training, USD 100 credit per participant): redeem your credit
-   with the [Modal credit form](https://modal.fillout.com/t/qMXCmRGseUus)
-   and the code shared in the team chat (never in this repo), then, as the
-   user that runs Studio:
-   `uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup`,
-   then in Studio **Settings > Training Targets > Modal Provider > Deploy and
-   connect**. Running jobs keep billing even with Studio closed
+3. Intel drivers, if the check shows only `CPU`: install Intel Edge Pack
+   ([guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)),
+   then reboot. Download `edgepack-installer` and `edgepack-installer.sha256`
+   from the [latest release](https://github.com/open-edge-platform/edge-pack/releases), then:
+
+   ```
+   sha256sum -c edgepack-installer.sha256
+   chmod +x edgepack-installer
+   sudo ./edgepack-installer install base-standard
+   ```
+
+   After the reboot OpenVINO lists `CPU`, `GPU` and `NPU`
+4. Modal for GPU training: see [Modal setup](#modal-setup)
 5. Hugging Face read-only token in Studio **Settings > General > Hugging
    Face** (needed for SmolVLA and Pi0.5)
 
@@ -141,6 +146,51 @@ SHALEMARO_DATA_DIR=~/shalemaro-data pixi run restore
 
 Back up right now, for example before a risky change:
 `pixi run backup --once`.
+
+## Modal setup
+
+Studio trains on Modal GPUs through one training target, `shalemaro-modal`,
+in the Modal workspace `leonardo-acha` (environment `main`).
+
+1. **Account**: log in at [modal.com](https://modal.com). Modal asks for a
+   card to verify the account (USD 0.50, refunded) before it releases any
+   credit, the hackathon credit included
+2. **Credit**: redeem it with the
+   [Modal credit form](https://modal.fillout.com/t/qMXCmRGseUus) and the code
+   from the team chat (never in this repo). The form asks for the workspace
+   name, exactly as Modal shows it top left (case sensitive)
+3. **Spending limit**: in Modal **Settings > Usage / Billing**, set a budget
+   (for example USD 0 beyond the credit), so the card is never charged
+4. **Token on the station**, as the user that runs Studio:
+
+   ```
+   uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup
+   ```
+
+   Open the printed link in any browser, log in with the account that has
+   the credit, approve. The token lands in `~/.modal.toml`
+5. **Hugging Face secret**: SmolVLA and Pi0.5 download weights from the Hub
+   on Modal. Create the Modal secret `huggingface` with key `HF_TOKEN`
+   before deploying, at [modal.com/secrets](https://modal.com/secrets) or on
+   the station:
+
+   ```
+   modal secret create huggingface HF_TOKEN=$(cat ~/.cache/huggingface/token)
+   ```
+
+6. **Deploy**: in Studio **Settings > Training Targets > Modal Provider >
+   Deploy and connect**, name `shalemaro-modal`, Hugging Face secret
+   `huggingface`. The first image build takes a few minutes; the target then
+   shows as healthy. The secret is fixed at deploy time: to add or change it,
+   deploy a new target and remove the old one
+
+Deploying costs cents (image build); an idle target costs nothing. Billing
+runs only while a training job runs, up to 24 h per job.
+
+Switch the station to another person's Modal account (when credit runs low):
+run `modal setup` again with their login, or `modal profile list` and
+`modal profile activate <name>` for an account already set up; then deploy a
+target in their workspace.
 
 ## Modal plan
 
