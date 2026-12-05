@@ -9,7 +9,7 @@ import { allowed, STEP_WORDS } from '../fsm'
 import { cn } from '../lib/cn'
 import { cycleRows } from '../lib/cycle'
 import { brickColour, clock, fmt, toWall } from '../lib/format'
-import type { Command, Snapshot, Verdict } from '../types'
+import type { Snapshot, Verdict } from '../types'
 
 const VERDICTS: Record<Verdict, { icon: typeof CircleCheck, word: string,
   colour: string }> = {
@@ -18,7 +18,7 @@ const VERDICTS: Record<Verdict, { icon: typeof CircleCheck, word: string,
   unsure: { icon: CircleHelp, word: 'Unsure', colour: 'text-warn' },
 }
 const SCORE_SCALE = 1
-const EVENTS_SHOWN = 6
+const EVENTS_SHOWN = 12
 const HIDDEN_EVENTS = ['step_started']
 
 export function QuestionCard({ snapshot, send }: {
@@ -106,7 +106,8 @@ export function CycleSteps({ snapshot }: { snapshot: Snapshot }) {
   const rows = cycleRows(snapshot)
   return (
     <Card title="Cycle steps" className="overflow-hidden short:p-3">
-      <ol className="steps-list -mx-2 grid min-h-0 grid-flow-col">
+      <ol className={cn('steps-list @container -mx-2 grid min-h-0',
+        'grid-flow-col')}>
         {rows.map(({ step, status, view }) => {
           const active = status === 'active' || status === 'held'
           return (
@@ -132,7 +133,8 @@ export function CycleSteps({ snapshot }: { snapshot: Snapshot }) {
                 </span>
               )}
               {view?.latency_ms != null && (
-                <span className="text-xs text-mute tabular-nums">
+                <span className={cn('text-xs text-mute tabular-nums',
+                  '@max-[30rem]:hidden')}>
                   {fmt(view.latency_ms, view.latency_ms < 10 ? 1 : 0, ' ms')}
                 </span>
               )}
@@ -183,40 +185,5 @@ export function EventsCard({ snapshot, receivedMs }: {
         })}
       </ol>
     </Card>
-  )
-}
-
-const RIGHT: [Command, string][] = [
-  ['resume', 'Resume'],
-  ['start', 'Start auto'],
-  ['step', 'One cycle'],
-  ['stop', 'Stop cycle'],
-  ['reset', 'Reset'],
-]
-
-/** Only the controls that apply now. */
-export function RunButtons({ snapshot, hmi }: {
-  snapshot: Snapshot
-  hmi: Hmi
-}) {
-  const state = snapshot.run_state
-  const result = hmi.lastResult
-  return (
-    <div className="flex h-8 shrink-0 items-center gap-2">
-      {allowed('pause', state) && (
-        <Button onClick={() => hmi.send('pause')}>Pause</Button>
-      )}
-      <span className="flex-1 truncate text-xs text-mute">
-        {result && !result.ok ? `${result.name}: ${result.why}` : ''}
-      </span>
-      {RIGHT.filter(([c]) => allowed(c, state)).map(([command, word]) => (
-        <Button key={command}
-          variant={command === 'start' || command === 'resume'
-            ? 'primary' : 'outline'}
-          onClick={() => hmi.send(command)}>
-          {word}
-        </Button>
-      ))}
-    </div>
   )
 }

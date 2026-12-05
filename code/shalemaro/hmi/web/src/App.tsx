@@ -72,7 +72,8 @@ export default function App() {
                 <AlarmsView hmi={hmi} />
               </Tabs.Content>
             </main>
-            <RunBar hmi={hmi} showProcess={() => setView('process')} />
+            <RunBar hmi={hmi} showProcess={() => setView('process')}
+              onProcess={view === 'process'} />
           </div>
           <Cameras hmi={hmi} focus={focus} setFocus={setFocus} />
         </Tabs.Root>
