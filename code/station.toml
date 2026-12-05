@@ -1,0 +1,81 @@
+# The sorting cell: stations, how each is found, rules and timeouts.
+# Read by shalemaro.config. Tag ids below are placeholders: set them to the
+# tags on the plates. A tray's role follows its tag, never its colour.
+
+[cell]
+tag_family = "tag36h11"
+tag_size_m = 0.05
+
+[[station]]
+id = "pick_area"
+role = "pick_area"
+label = "Pick area"
+locator = "shape"   # the black taped square, fixed
+camera = "overhead"
+
+[[station]]
+id = "gripper"
+role = "gripper"
+label = "Gripper"
+locator = "live"
+camera = "gripper"
+
+[[station]]
+id = "inspect"
+role = "inspect"
+label = "Inspect"
+locator = "taught"
+camera = "inspect"
+
+[[station]]
+id = "good"
+role = "good_tray"
+label = "Good tray"
+locator = "tag"
+camera = "overhead"
+tag = 3
+
+[[station]]
+id = "bad"
+role = "bad_tray"
+label = "Bad tray"
+locator = "tag"
+camera = "overhead"
+tag = 7
+
+[[station]]
+id = "home"
+role = "home"
+label = "Home"
+locator = "taught"
+camera = "overhead"
+
+# A tray per defect type, when the kickoff rules route by type:
+# [[station]]
+# id = "missing_stud"
+# role = "defect_tray"
+# label = "Missing stud"
+# locator = "tag"
+# camera = "overhead"
+# tag = 9
+# defect_type = "missing_stud"
+
+[rules]
+unsure_band = 0.05
+relooks = 1
+auto_unsure = "bad"
+max_grasp_attempts = 3
+route_defect_types = true
+
+[timeouts_s]
+pick = 30
+place = 20
+home = 15
+
+[strategy]          # auto | learned_only | classical_only
+pick = "auto"
+place = "auto"
+home = "auto"
+
+[supervisor]
+fallback_after = 3
