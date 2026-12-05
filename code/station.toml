@@ -1,6 +1,8 @@
 # The sorting cell: stations, how each is found, rules and timeouts.
 # Read by shalemaro.config. Tag ids below are placeholders: set them to the
 # tags on the plates. A tray's role follows its tag, never its colour.
+# The pick-demos overhead frames show tag36h11 id 1 on the green plate and
+# id 2 on the orange plate. The orchestrator tests still pin 3 and 7.
 
 [cell]
 tag_family = "tag36h11"
@@ -59,6 +61,38 @@ camera = "overhead"
 # camera = "overhead"
 # tag = 9
 # defect_type = "missing_stud"
+
+[cameras.overhead]
+serial = "243622060230"
+
+# Read the real values with `rs-enumerate-devices -c` while the camera is
+# free. Without this table the nominal D415 640x480 values are used.
+# [cameras.overhead.intrinsics]
+# fx = 613.0
+# fy = 613.0
+# cx = 320.0
+# cy = 240.0
+# width = 640
+# height = 480
+
+[pick_area]
+# Interior corners in overhead pixels, used when the tape is not found
+# (the arm covers it). Measured on the pick-demos frames.
+corners_px = [[313, 211], [428, 147], [500, 207], [379, 282]]
+plane_z_m = 0.0
+# Where the pick demos reached, in world metres; default the whole area.
+# demo_polygon_world = [[-0.08, -0.05], [0.08, -0.05], [0.08, 0.05]]
+
+[workspace]
+# Fixed tags that define world, with their world pose (metres, radians).
+# With one tag at the origin, world is that tag's frame. Empty: world sits
+# on the black square (centre, x along its top edge in the image).
+tags = []
+# tags = [{ id = 0, x = 0.0, y = 0.0, z = 0.0, yaw = 0.0 }]
+
+[calibration]
+# The tag on the gripper, for hand-eye and the live gripper pose.
+# gripper_tag = 5
 
 [rules]
 unsure_band = 0.05
