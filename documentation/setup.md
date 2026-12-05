@@ -106,6 +106,33 @@ Times are UTC. Set `SHALEMARO_DATA_DIR` to the main folder's `data/` to share
 one log folder across worktrees. RAPL energy needs the udev rule from
 `setup_station.sh`; without it the monitor runs and leaves out energy.
 
+## Modal plan
+
+Four participants with USD 100 each: about USD 400 of GPU time. Time, not
+money, is the limit this weekend.
+
+- **Pick the GPU that returns fastest.** ACT is small (a few dollars on an
+  A10G, maybe trainable on the laptop's Intel GPU); SmolVLA is about USD 10
+  to 20 per run on an A100; Pi0.5 on an H100 for several hours is the only
+  real cost. Anomalib trains on the laptop's Intel GPU, no credit needed.
+  [Prices](https://modal.com/pricing)
+- **Run experiments in parallel.** Studio uses one Modal account at a time:
+  it trains the main line (ACT pick, sort good, sort bad) while a second
+  account trains SmolVLA on the same data, so ACT against a small VLA is
+  decided with numbers. When an account runs low, switch Studio to the next
+  person with `modal setup`
+- **Deploy early, test small.** The first image build takes minutes: deploy
+  today, then train on about 10 episodes to check record, upload, train,
+  export and run before recording the full dataset
+- **Protect the credit.** Jobs bill until stopped, even with Studio closed,
+  for up to 24 h. Name jobs after person and experiment, and check the
+  dashboard before sleeping. Record at a resolution that is good enough: the
+  upload goes over venue Wi-Fi
+- **Log every job.** Cost and duration per job feed the training cost KPI
+
+Order: redeem credits, deploy, smoke test, record, train ACT and SmolVLA in
+parallel, Pi0.5 only once the loop works.
+
 ## Your own laptop
 
 Linux or macOS:
