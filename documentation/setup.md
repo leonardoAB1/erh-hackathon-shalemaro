@@ -61,8 +61,10 @@ Then, by hand:
    admin page
 3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
    [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
-4. Modal (GPU training, USD 100 credit per participant), as the user that runs
-   Studio:
+4. Modal (GPU training, USD 100 credit per participant): redeem your credit
+   with the [Modal credit form](https://modal.fillout.com/t/qMXCmRGseUus)
+   and the code shared in the team chat (never in this repo), then, as the
+   user that runs Studio:
    `uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup`,
    then in Studio **Settings > Training Targets > Modal Provider > Deploy and
    connect**. Running jobs keep billing even with Studio closed
@@ -103,6 +105,33 @@ pixi run summary --since 2026-12-05T14:00 --until 2026-12-05T15:00
 Times are UTC. Set `SHALEMARO_DATA_DIR` to the main folder's `data/` to share
 one log folder across worktrees. RAPL energy needs the udev rule from
 `setup_station.sh`; without it the monitor runs and leaves out energy.
+
+## Modal plan
+
+Four participants with USD 100 each: about USD 400 of GPU time. Time, not
+money, is the limit this weekend.
+
+- **Pick the GPU that returns fastest.** ACT is small (a few dollars on an
+  A10G, maybe trainable on the laptop's Intel GPU); SmolVLA is about USD 10
+  to 20 per run on an A100; Pi0.5 on an H100 for several hours is the only
+  real cost. Anomalib trains on the laptop's Intel GPU, no credit needed.
+  [Prices](https://modal.com/pricing)
+- **Run experiments in parallel.** Studio uses one Modal account at a time:
+  it trains the main line (ACT pick, sort good, sort bad) while a second
+  account trains SmolVLA on the same data, so ACT against a small VLA is
+  decided with numbers. When an account runs low, switch Studio to the next
+  person with `modal setup`
+- **Deploy early, test small.** The first image build takes minutes: deploy
+  today, then train on about 10 episodes to check record, upload, train,
+  export and run before recording the full dataset
+- **Protect the credit.** Jobs bill until stopped, even with Studio closed,
+  for up to 24 h. Name jobs after person and experiment, and check the
+  dashboard before sleeping. Record at a resolution that is good enough: the
+  upload goes over venue Wi-Fi
+- **Log every job.** Cost and duration per job feed the training cost KPI
+
+Order: redeem credits, deploy, smoke test, record, train ACT and SmolVLA in
+parallel, Pi0.5 only once the loop works.
 
 ## Your own laptop
 
@@ -199,7 +228,8 @@ Detection, runtime, optimisation:
 Arm and training:
 
 - [LeRobot SO-101 guide, Linux](https://huggingface.co/docs/lerobot/so101?example=Linux)
-- [Modal](https://modal.com), [pricing](https://modal.com/pricing)
+- [Modal](https://modal.com), [pricing](https://modal.com/pricing),
+  [credit form](https://modal.fillout.com/t/qMXCmRGseUus)
 
 Remote access:
 
