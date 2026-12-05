@@ -41,8 +41,27 @@ shalemaro = { path = ".", editable = true }
 pytest = ">=8"
 ruff = ">=0.6"
 
+[tool.pixi.feature.hmi.dependencies]
+fastapi = "*"
+uvicorn = "*"
+opencv = "*"
+websockets = "*"
+httpx = "*"
+
+[tool.pixi.feature.hmi.tasks]
+hmi = "python -m shalemaro.hmi"
+
+[tool.pixi.feature.hmi-web.dependencies]
+nodejs = "*"
+pnpm = "*"
+
+[tool.pixi.feature.hmi-web.tasks]
+hmi-build = { cmd = "pnpm install && pnpm build", cwd = "shalemaro/hmi/web" }
+
 [tool.pixi.environments]
 default = { features = ["dev"], solve-group = "default" }
+hmi = { features = ["hmi", "dev"] }
+hmi-web = { features = ["hmi-web"], no-default-feature = true }
 
 [tool.pixi.tasks]
 test = "pytest tests"
