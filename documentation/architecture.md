@@ -40,6 +40,37 @@ the ACT set once the loop works.
 Anomalib trained on good blocks only, with augmentation, on crops of about
 150 px from the side camera. Output per block: label, score and mask.
 
+## Defect type
+
+Anomalib answers good or bad and returns where the defect is (anomaly map and
+mask). A second step names the kind of defect in that region:
+
+1. **Rules on the mask**: position, size, shape and colour. A defect on the
+   stud grid reads as a missing or broken stud, a colour shift over the whole
+   brick as wrong colour, a small elongated region at an edge as a crack or
+   chip. No training, near-zero latency, easy to explain; covers only the
+   types we define
+2. **Few-shot similarity on the defect crop**: features from a pretrained
+   model (DINOv2 or CLIP, exported to OpenVINO, on the NPU) compared with 5
+   to 10 labelled examples per type. A crop far from every known type is
+   `unknown`, so new defects are still rejected and flagged
+3. **Zero-shot text prompts** ("a cracked brick", "a brick with a missing
+   stud") with a CLIP-style model, for example Anomalib's WinCLIP. No labels;
+   a baseline to compare against
+
+Order: rules first, then few-shot for the types the rules confuse, with
+`unknown` as the fallback. Zero-shot only as a comparison.
+
+The type is used in three places:
+
+- **Sorting**: when the kickoff rules route by type (for example repairable
+  against scrap), the type chooses the bowl, or becomes the language
+  instruction for a VLA policy
+- **Defect Pareto**: count per type over a run, so production sees which
+  defect to fix first
+- **Device placement**: the type model runs next to Anomalib on the NPU; its
+  extra latency is measured with the step timer
+
 ## KPIs
 
 - Task success rate on a fixed test set of good and bad blocks, with shifted
