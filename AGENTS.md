@@ -91,8 +91,8 @@ worktrees/         # git worktrees, gitignored
 ## Data handling
 
 - All recorded data lives on the station in `~/shalemaro-data` (episodes and videos, depth,
-  monitoring and system logs) and is backed up to the private Hugging Face dataset
-  `shalemaro-erh/shalemaro-data` every 10 minutes. Layout, backup and restore:
+  monitoring and system logs) and is backed up to the public Hugging Face dataset
+  `shalemaro-erh/shalemaro-data` every 10 minutes, so never put secrets in it. Layout, backup and restore:
   `documentation/setup.md`, "Data and backup". None of it is ever committed
 - On a laptop, local recordings and exports go in the gitignored `data/` folder
 - Exception: a few curated images and the final demo video may go under `assets/` for the
