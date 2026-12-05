@@ -144,8 +144,9 @@ station and your laptop find each other on any network.
 - **Who can join:** members of the
   [shalemaro-erh](https://github.com/shalemaro-erh) GitHub organization. An
   admin invites by GitHub username
-- **What members reach:** only devices tagged `tag:station`. Members' own
-  laptops are not visible to each other. Admins reach every device
+- **What anyone reaches:** only devices tagged `tag:station`, admins
+  included. No laptop can open a connection to another laptop, and the
+  station cannot open one to a laptop. Admins only manage the tailnet
 - **Policy:** [tailscale-policy.hujson](tailscale-policy.hujson), the copy of
   the live policy in the admin console (Access controls)
 
