@@ -1,0 +1,26 @@
+// Access policy of the shalemaro-erh tailnet. The live copy is in the
+// Tailscale admin console (Access controls); keep this file in step with it.
+{
+    // Only admins can put the station tag on a device.
+    "tagOwners": {
+        "tag:station": ["autogroup:admin"],
+    },
+
+    "grants": [
+        // Team members reach only the station.
+        {"src": ["autogroup:member"], "dst": ["tag:station"], "ip": ["*"]},
+        // Admins reach every device.
+        {"src": ["autogroup:admin"], "dst": ["*"], "ip": ["*"]},
+    ],
+
+    // Tailscale SSH only to each person's own devices; the station is reached
+    // with normal SSH and keys.
+    "ssh": [
+        {
+            "action": "check",
+            "src":    ["autogroup:member"],
+            "dst":    ["autogroup:self"],
+            "users":  ["autogroup:nonroot", "root"],
+        },
+    ],
+}

@@ -12,7 +12,7 @@ git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
 cd erh-hackathon-shalemaro
 bash scripts/setup_station.sh
 sudo systemctl restart systemd-logind   # then log out and in
-sudo tailscale up
+sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro
 uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup
 bash scripts/studio.sh                  # Studio UI on localhost:3000
 ```
@@ -21,12 +21,14 @@ In Studio: **Settings > Training Targets > Modal Provider > Deploy and
 connect**, and a read-only token in **Settings > General > Hugging Face**.
 Add each team member's public key to `~/.ssh/authorized_keys`.
 
-Your own laptop, after installing Tailscale and running `sudo tailscale up`:
+Your own laptop, after accepting the `shalemaro-erh` GitHub invite, installing
+Tailscale and running `sudo tailscale up` (sign in with GitHub, pick
+`shalemaro-erh`):
 
 ```
 git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
 cd erh-hackathon-shalemaro
-bash scripts/setup_client.sh <station-tailscale-name> <station-user>
+bash scripts/setup_client.sh shalemaro <station-user>
 ssh shalemaro                           # Studio on localhost:3000
 ```
 
@@ -57,8 +59,8 @@ It ends with a hardware check: arms, cameras, OpenVINO devices.
 Then, by hand:
 
 1. `sudo systemctl restart systemd-logind`, log out and in again
-2. `sudo tailscale up` and share the laptop with the team in the Tailscale
-   admin page
+2. Join the team tailnet as the station (see [Team tailnet](#team-tailnet)):
+   `sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro`
 3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
    [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
 4. Modal (GPU training, USD 100 credit per participant): redeem your credit
@@ -133,6 +135,40 @@ money, is the limit this weekend.
 Order: redeem credits, deploy, smoke test, record, train ACT and SmolVLA in
 parallel, Pi0.5 only once the loop works.
 
+## Team tailnet
+
+All machines meet on the Tailscale network (tailnet) `shalemaro-erh`, tied to
+the GitHub organization of the same name. Venue Wi-Fi does not matter: the
+station and your laptop find each other on any network.
+
+- **Who can join:** members of the
+  [shalemaro-erh](https://github.com/shalemaro-erh) GitHub organization. An
+  admin invites by GitHub username
+- **What members reach:** only devices tagged `tag:station`. Members' own
+  laptops are not visible to each other. Admins reach every device
+- **Policy:** [tailscale-policy.hujson](tailscale-policy.hujson), the copy of
+  the live policy in the admin console (Access controls)
+
+Join from your laptop:
+
+1. Accept the invite at https://github.com/orgs/shalemaro-erh/invitation
+2. Install [Tailscale](https://tailscale.com/download)
+3. `sudo tailscale up`, sign in with GitHub, pick **shalemaro-erh** (not
+   your personal account)
+4. `tailscale status` lists `shalemaro` once the station is up
+
+Join the station (an admin runs this, since only admins may tag):
+
+```
+sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro
+```
+
+Tagged devices have no key expiry, so the station stays reachable all
+weekend.
+
+Already on another tailnet: `tailscale switch --list` shows your accounts,
+`tailscale switch shalemaro-erh.org.github` moves to the team one.
+
 ## Your own laptop
 
 Linux or macOS:
@@ -140,13 +176,13 @@ Linux or macOS:
 ```
 git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
 cd erh-hackathon-shalemaro
-bash scripts/setup_client.sh <station-tailscale-name> <station-user>
+bash scripts/setup_client.sh shalemaro <station-user>
 ```
 
 It creates an SSH key if you have none and prints it (send it to whoever
 manages the station), and adds a `shalemaro` entry to `~/.ssh/config` with
-agent forwarding and the Studio ports forwarded. Install
-[Tailscale](https://tailscale.com/download) and run `sudo tailscale up`.
+agent forwarding and the Studio ports forwarded. Join the team tailnet first
+(see [Team tailnet](#team-tailnet)).
 
 Windows: install [Tailscale](https://tailscale.com/download) and VS Code with
 the Remote-SSH extension, and add the same `shalemaro` entry by hand to
@@ -154,7 +190,7 @@ the Remote-SSH extension, and add the same `shalemaro` entry by hand to
 
 ```
 Host shalemaro
-    HostName <station-tailscale-name>
+    HostName shalemaro
     User <station-user>
     ForwardAgent yes
     LocalForward 3000 localhost:3000

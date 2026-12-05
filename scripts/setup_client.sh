@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up a team member's own laptop (Linux or macOS) to work on the station
 # laptop over SSH. Run: bash scripts/setup_client.sh <station-host> <station-user>
-# where <station-host> is the station's Tailscale name or address.
+# where <station-host> is the station's Tailscale name, normally shalemaro.
 # Safe to run again.
 set -euo pipefail
 
@@ -41,9 +41,10 @@ fi
 step "Tailscale"
 if ! command -v tailscale >/dev/null 2>&1; then
     echo "Install Tailscale: https://tailscale.com/download"
-    echo "then run: sudo tailscale up"
+    echo "then run: sudo tailscale up (sign in with GitHub, pick shalemaro-erh)"
 else
-    tailscale status >/dev/null 2>&1 || echo "Run: sudo tailscale up"
+    tailscale status >/dev/null 2>&1 \
+        || echo "Run: sudo tailscale up (sign in with GitHub, pick shalemaro-erh)"
 fi
 
 step "GitHub key in the agent (for pushes from the station)"
