@@ -35,6 +35,7 @@ CURSOR_FILE = ".journal-cursor"
 # On the first export, how far back to start; later exports continue from
 # the cursor, so each file holds only the entries since the last round.
 FIRST_EXPORT_SINCE = "-24h"
+CURSOR_PREFIX = b"-- cursor: "
 # Regenerable or machine-specific: caches, partial downloads, live locks.
 IGNORE_PATTERNS = [
     "studio/cache/**",
@@ -78,15 +79,20 @@ def export_journal(
     system = folder / SYSTEM_DIR
     system.mkdir(parents=True, exist_ok=True)
     cursor = system / CURSOR_FILE
-    cmd = [
-        "journalctl",
-        f"--cursor-file={cursor}",
-        "--output=short-iso",
-        "--no-pager",
-    ]
-    if not cursor.exists():
-        cmd.append(f"--since={FIRST_EXPORT_SINCE}")
+    cmd = ["journalctl", "--output=short-iso", "--no-pager"]
+    is_first = not cursor.exists()
+    if is_first:
+        # journalctl refuses --since together with --cursor-file, so the
+        # first export prints the cursor and stores it here.
+        cmd += [f"--since={FIRST_EXPORT_SINCE}", "--show-cursor"]
+    else:
+        cmd.append(f"--cursor-file={cursor}")
     text = run(cmd)
+    if is_first:
+        lines = text.rstrip(b"\n").split(b"\n")
+        if lines and lines[-1].startswith(CURSOR_PREFIX):
+            cursor.write_bytes(lines[-1].removeprefix(CURSOR_PREFIX))
+            text = b"\n".join(lines[:-1]) + b"\n"
     if not text.strip():
         return None
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
