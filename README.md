@@ -36,3 +36,5 @@ pixi run test
   hardware, schedule
 - [documentation/architecture.md](documentation/architecture.md): loop,
   cameras, KPIs
+- [documentation/so101-setup.md](documentation/so101-setup.md): arm setup
+  and the motor ID fix
