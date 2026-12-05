@@ -255,7 +255,7 @@ export function TravelBox({ snapshot, last }: {
   const at = all.find((s) => s.id === last)
     ?? all.find((s) => s.id === 'home')
   return (
-    <div className="relative h-full shrink-0 border border-draw"
+    <div className="@container relative h-full shrink-0 border border-draw"
       style={{ aspectRatio: BOX_ASPECT }}
       role="img" aria-label={`Arm at ${at?.label ?? 'unknown'}`}>
       {all.map((s) => (
@@ -267,7 +267,9 @@ export function TravelBox({ snapshot, last }: {
           marginTop: -MARK / 2 }}>
           <span className="border border-draw"
             style={{ width: MARK, height: MARK }} />
-          <span className="compact:hidden">{s.label}</span>
+          <span className="compact:hidden @max-[16rem]:hidden">
+            {s.label}
+          </span>
         </span>
       ))}
       {at && (

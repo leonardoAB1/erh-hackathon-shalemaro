@@ -132,7 +132,8 @@ export function PerformanceView({ hmi }: { hmi: Hmi }) {
       </div>
 
       <Card title="Compare devices">
-        <table className="w-full text-left text-sm">
+        <div className="min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="text-xs text-mute">
             <tr className="border-b border-line">
               <th className="py-2 font-medium">Model</th>
@@ -171,6 +172,7 @@ export function PerformanceView({ hmi }: { hmi: Hmi }) {
             })}
           </tbody>
         </table>
+        </div>
         {!canSwitch && (
           <p className="mt-2 text-xs text-mute">{WHY_NOT.set_device}</p>
         )}

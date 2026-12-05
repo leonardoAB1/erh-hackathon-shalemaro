@@ -56,8 +56,9 @@ export function QuestionCard({ snapshot, send }: {
 export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
   const rows = cycleRows(snapshot)
   return (
-    <ol className="grid min-w-0 flex-1 gap-x-1" aria-label="Cycle steps"
-      style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>
+    <ol aria-label="Cycle steps" className={cn(
+      'grid min-w-0 flex-1 gap-x-1 gap-y-2 self-center',
+      'grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]')}>
       {rows.map(({ step, status, view }) => {
         const active = status === 'active' || status === 'held'
         return (
@@ -67,10 +68,10 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
               : 'border-line',
             status === 'upcoming' && 'text-mute',
           )}>
-            <span className={cn('flex min-h-8 items-start gap-1',
-              'compact:min-h-0', active && 'font-bold')}>
+            <span className={cn('flex items-center gap-1 whitespace-nowrap',
+              active && 'font-bold')}>
               {status === 'done' && (
-                <Check size={14} className="mt-px shrink-0 text-ok"
+                <Check size={14} className="shrink-0 text-ok"
                   aria-label="Done" />
               )}
               {active && (
@@ -80,12 +81,10 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
               {!active && status !== 'done' && (
                 <Circle size={14} className="shrink-0" aria-label="Next" />
               )}
-              <span className="leading-4 break-words">
-                {STEP_WORDS[step]}
-              </span>
+              <span className="leading-4">{STEP_WORDS[step]}</span>
             </span>
             <span className={cn('flex h-4 items-center gap-1 text-xs',
-              'text-mute tabular-nums compact:hidden')}>
+              'text-mute tabular-nums compact:hidden @max-[68rem]:hidden')}>
               {view?.latency_ms != null && (
                 <span className="truncate">
                   {fmt(view.latency_ms, view.latency_ms < 10 ? 1 : 0, ' ms')}
@@ -113,7 +112,7 @@ export function EventsCard({ snapshot, receivedMs }: {
     .slice(-EVENTS_SHOWN).reverse()
   return (
     <Card title="Last events" className={cn('overflow-hidden rounded-[3px]',
-      'border-line-strong px-3 pt-2 pb-3')} small action={
+      'border-line-strong px-3 pt-2 pb-3 [grid-area:events] mt-2 side:mt-0')} small action={
       <button type="button" onClick={() => setAll(!all)}
         aria-pressed={all}
         className="inline-flex cursor-pointer items-center gap-1 text-xs text-mute hover:text-ink">

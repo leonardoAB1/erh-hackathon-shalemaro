@@ -48,6 +48,22 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
   Stop cycle and Reset.
 - Cameras on the right, the active station's camera outlined.
 
+## Any window size
+
+Each part reacts to its own space through container queries, not the
+window: the work area (main panel and cameras), the process panel, the
+deck and each tile.
+
+- Tall and narrow (half a screen): the cameras leave the side column and
+  sit in a row under the deck, which gets the full width.
+- Wide and short: one camera at a time, picked with tabs, and the last
+  events beside the deck instead of under it.
+- A narrow status bar folds Mode, Block and Devices into Details; Machine,
+  Alarms and STOP always show.
+- A small deck hides the state lines; the Home strip drops its state text
+  and step times when it is narrow. Pictures scale with their tile.
+- Type grows a little above full HD (the root size is a clamp()).
+
 ## Files
 
 - `src/types.ts`: snapshot types, by hand from `contracts.py`

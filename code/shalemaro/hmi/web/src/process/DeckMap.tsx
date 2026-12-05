@@ -99,7 +99,8 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
       <button type="button" style={{ gridArea: area }}
         aria-label={`${station.label}. Open its window`}
         className={cn(
-          'relative min-h-0 min-w-0 cursor-pointer rounded-[3px] border',
+          '@container relative min-h-0 min-w-0 cursor-pointer rounded-[3px]',
+          'border',
           'border-line-strong bg-card text-left',
           tone === 'active' && 'bg-accent-tint ring-2 ring-accent ring-inset',
           tone === 'alert' && 'bg-warn-tint ring-2 ring-warn ring-inset',
@@ -118,7 +119,7 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
               {picture}
             </span>
             <span className={cn('flex min-w-0 flex-col text-sm text-mute',
-              'compact:hidden', wide ? 'w-44 shrink-0'
+              'compact:hidden', wide ? 'w-44 shrink-0 @max-[68rem]:hidden'
                 : 'items-center text-center')}>
               {lines.map((line, i) => (
                 <span key={i} className="max-w-full truncate">{line}</span>
@@ -253,7 +254,8 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   ]
 
   return (
-    <div ref={container} className="grid size-full min-h-0 gap-2" style={{
+    <div ref={container} className="deck min-h-0 min-w-0 [grid-area:deck]">
+      <div className="grid size-full gap-2" style={{
       gridTemplateAreas: grid.areas,
       gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`,
       gridTemplateRows: grid.rows,
@@ -266,6 +268,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
             boundary={container.current} onShowCamera={onShowCamera} />
         </Popover.Root>
       ))}
+      </div>
     </div>
   )
 }

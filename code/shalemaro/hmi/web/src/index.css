@@ -1,9 +1,17 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-@custom-variant short (@media (max-height: 900px));
-/* The compact deck: 1366 class laptops and low windows. */
-@custom-variant compact (@media (max-width: 1500px), (max-height: 820px));
+/* Each part reacts to its own space, not the window: container queries on
+   the work area (main and cameras), the process panel and the deck. */
+@custom-variant short (@container process (max-height: 620px));
+/* The compact deck: small or low deck, pictures and titles only. */
+@custom-variant compact (@container deck (max-width: 900px) or (max-height: 470px));
+/* Tall and narrow work area, like half a screen: cameras under the map. */
+@custom-variant tall (@container work (max-aspect-ratio: 5/4));
+/* Wide and short work area: one camera at a time, chosen by tabs. */
+@custom-variant squat (@container work (max-height: 600px) and (min-aspect-ratio: 5/4));
+/* A wide process panel: last events beside the deck, not under it. */
+@custom-variant side (@container process (min-aspect-ratio: 2/1));
 
 /* ISA-101: neutral greys, one calm accent for selection and primary
    actions, saturated colour only for states and alarms. */
@@ -76,8 +84,8 @@
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
-  --text-xl: 1.25rem;
-  --text-big: 1.75rem;
+  --text-xl: clamp(1.125rem, 0.9rem + 0.4vw, 1.25rem);
+  --text-big: clamp(1.375rem, 0.9rem + 0.9vw, 1.75rem);
   --text-big--line-height: 1.1;
 }
 
@@ -85,6 +93,40 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/* 16 px up to full HD, a little larger on big screens. */
+html {
+  font-size: clamp(16px, 8px + 0.4vw, 19px);
+}
+
+/* The work area: main panel, run bar and cameras. */
+.work {
+  container: work / size;
+}
+
+.work-grid {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) min(31%, 37.5rem);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'main cams' 'run cams';
+}
+
+@container work (max-aspect-ratio: 5/4) {
+  .work-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'main' 'cams' 'run';
+  }
+}
+
+.process {
+  container: process / size;
+}
+
+.deck {
+  container: deck / size;
 }
 
 body {
@@ -111,15 +153,24 @@ body {
   vector-effect: non-scaling-stroke;
 }
 
-/* Last events: newest first, down then across, never a cut row. */
+/* Last events: newest first, down then across, never a cut row. Beside
+   the deck it is one column. */
 .events-list {
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   grid-template-rows: repeat(4, 22px);
 }
 
-@media (max-height: 900px) {
+@container process (max-height: 620px) {
   .events-list {
     grid-template-rows: repeat(3, 20px);
+  }
+}
+
+@container process (min-aspect-ratio: 2/1) {
+  .events-list {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-auto-rows: 22px;
   }
 }
