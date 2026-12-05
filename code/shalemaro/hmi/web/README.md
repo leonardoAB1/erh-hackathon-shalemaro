@@ -86,16 +86,32 @@ Every station is drawn as the real object. `?board=1` shows each drawing
 in every state, light and dark; `?options=1` is a dev page with the
 design options the current drawings were picked from.
 
-- Brick: flat from above, studs lit from the top left, 2x4 or 2x2.
+- Brick: flat from above, its outline and studs as rings, 2x4 or 2x2.
 - Pick area: the black tape square, a teal crosshair on the brick being
   picked.
 - Gripper: the SO-101 gripper from the side, with the curved jaw.
-- Inspect: the camera bar from above with a view cone that turns teal
-  while it looks, and the held brick in it.
+- Inspect: the camera bar from above with dashed view lines down to the
+  held brick; the lines turn teal and the state word reads Inspecting
+  while it looks.
 - Trays: the plate from above with its AprilTag, bricks in a grid.
 - Home: the arm from above as white capsule links, with the black square
   and the plates for context.
 - Verdicts: outlined circles with a check, an x or a question mark.
+
+ISA-101 and accessibility rules for every drawing:
+
+- Flat 2D: no shading, shadows or perspective.
+- Every stroke or shape that carries meaning has at least 3:1 against its
+  tile in both themes (WCAG 1.4.11). A brick's outline is a darker shade
+  of its own colour (lighter in dark mode); stud rings are judged against
+  their brick. Strokes are non-scaling and at least 1.5 px.
+- Below 8rem a drawing drops its fine detail (studs, lens glints) and
+  keeps its silhouette.
+- Never colour alone: verdicts have a shape and a word, the active tile a
+  frame and a bold state word, the picked brick a crosshair and an
+  outline.
+- Every button takes clicks across at least 44x44 px, tiles show a focus
+  ring, and the layout glide is 220 ms with no bounce.
 
 ## Files
 

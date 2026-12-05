@@ -131,7 +131,7 @@ export function Cameras({ hmi, focus, setFocus }: {
             cam !== active && 'squat:hidden',
           )}>
             <header className={cn(
-              'flex h-10 shrink-0 items-center gap-2 border-b border-line',
+              'flex h-11 shrink-0 items-center gap-4 border-b border-line',
               'px-3',
               cam === active && 'border-b-2 border-b-accent bg-accent-tint',
             )}>

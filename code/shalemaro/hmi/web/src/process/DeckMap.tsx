@@ -38,7 +38,8 @@ const TRAY_ORDER: Record<string, number> = {
 const WIDE_ASPECT = 1.45
 /** Wide columns, in shares: pick area, gripper, inspect, trays. */
 const WIDE_SHARES = [3, 2, 2, 2]
-const TILE_MOVE_S = 0.35
+/** A short glide, no bounce, when the arrangement changes. */
+const TILE_MOVE_S = 0.22
 /** Middle row widths, in shares: the pick area is the widest station. */
 const PICK_SHARE = 2
 const GRIPPER_SHARE = 1
@@ -183,7 +184,8 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
       <span className={cn('flex min-w-0 flex-col items-center text-center',
         'text-sm text-mute compact:hidden')}>
         {lines.map((line, i) => (
-          <span key={i} className="max-w-full truncate empty:hidden">
+          <span key={i} className={cn('max-w-full truncate empty:hidden',
+            i === 0 && tone === 'active' && 'font-semibold text-ink')}>
             {line}
           </span>
         ))}

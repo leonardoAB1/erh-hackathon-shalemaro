@@ -138,7 +138,7 @@ export function EventsCard({ snapshot, receivedMs }: {
     .filter((e) => all || !HIDDEN_EVENTS.includes(e.kind))
     .slice(-EVENTS_SHOWN).reverse()
   return (
-    <Card title="Last events" className={cn('overflow-hidden rounded-[3px]',
+    <Card title="Last events" className={cn('rounded-[3px]',
       'border-line-strong px-3 pt-2 pb-3 [grid-area:events] mt-2 side:mt-0')} small action={
       <button type="button" onClick={() => setAll(!all)}
         aria-pressed={all}

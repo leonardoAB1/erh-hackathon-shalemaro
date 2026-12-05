@@ -37,7 +37,7 @@
   --warn-tint: #fdf1e2;
   --bad-tint: #fce8e6;
   --p3-tint: #fdf7dc;
-  --draw: #8a8a94;
+  --draw: #7d7d87;
   --draw-fill: #4a4a52;
   --soft: #ececf0;
   --brick-unknown: #c9c9d1;
@@ -109,6 +109,25 @@ body,
   height: 100%;
 }
 
+/* Every button is a click target of at least 44 px (2.75rem), even when
+   it is drawn smaller: an invisible box around it takes the click. In
+   the base layer, so a utility such as `absolute` still wins. */
+@layer base {
+  button {
+    position: relative;
+  }
+
+  button::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* The whole UI scales like a slide: every size is in rem, and the root
    font follows the limiting window side. 16 px at 1920x1080, 21 px at
    2560x1460, never under 16 px so body text stays readable. */
@@ -169,7 +188,7 @@ html {
   aspect-ratio: var(--cam-ratio);
 }
 
-/* In a portrait tile the camera's view cone runs longer, to use the
+/* In a portrait tile the camera's view lines run longer, to use the
    height. */
 .inspect-group > .cam-tall {
   display: none;
@@ -250,21 +269,40 @@ body {
 .sx-tape {
   fill: var(--tape);
   stroke: var(--tape-edge);
-  stroke-width: 1;
+  stroke-width: 1.5;
+}
+
+/* A brick's outline: a darker shade of its own colour, or a lighter one
+   in dark mode, for 3:1 against the tile. A stud ring is judged against
+   its own brick instead: BrickGlyph sets --stud per colour, dark on a
+   light brick and light on a dark one. */
+.brick,
+.stud {
+  stroke-width: 1.5;
 }
 
 .brick {
-  stroke: rgb(0 0 0 / 0.4);
-  stroke-width: 1;
+  stroke: color-mix(in oklab, var(--brick) 50%, #000);
 }
 
-/* Studs lit from the top left: a shadow below right, a highlight. */
-.stud-shade {
-  fill: rgb(0 0 0 / 0.22);
+.stud {
+  stroke: var(--stud, color-mix(in oklab, var(--brick) 50%, #000));
 }
 
-.stud-light {
-  fill: rgb(255 255 255 / 0.45);
+[data-theme='dark'] .brick {
+  stroke: color-mix(in oklab, var(--brick) 45%, #fff);
+}
+
+[data-theme='dark'] .stud {
+  stroke: var(--stud, color-mix(in oklab, var(--brick) 45%, #fff));
+}
+
+/* Below this size a drawing keeps its silhouette and drops the fine
+   detail (studs, lens glints) instead of shrinking it into noise. */
+@container draw (max-width: 8rem) or (max-height: 8rem) {
+  .detail {
+    display: none;
+  }
 }
 
 /* The crosshair on the brick being picked. */
@@ -274,21 +312,6 @@ body {
   stroke-width: 2;
 }
 
-/* The inspect camera's view cone, teal while it looks. */
-.cone {
-  fill: var(--soft);
-}
-
-.cone-on {
-  fill: var(--accent-tint);
-  stroke: var(--accent);
-  stroke-width: 1;
-}
-
-.lens {
-  fill: var(--card);
-}
-
 .lens-glint {
   fill: var(--soft);
 }
@@ -296,6 +319,12 @@ body {
 /* An AprilTag is printed black on white, in either theme. */
 .tag-outer {
   fill: #111114;
+}
+
+/* On a dark tile the black tag keeps a light edge. */
+[data-theme='dark'] .tag-edge {
+  stroke: var(--tape-edge);
+  stroke-width: 1.5;
 }
 
 .tag-inner {
@@ -344,13 +373,23 @@ body {
 
 /* Arm links as white capsules, as wide as a link in the drawing's own
    units, so they scale with the travel box. */
-.capsule {
+.capsule,
+.capsule-edge {
   fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: none;
+}
+
+.capsule {
   stroke: var(--soft);
   stroke-width: 9;
-  stroke-linecap: round;
-  vector-effect: none;
-  filter: drop-shadow(0 0 1px var(--draw));
+}
+
+/* Flat: an outline 1.5 units wide each side, no shadow. */
+.capsule-edge {
+  stroke: var(--draw);
+  stroke-width: 12;
 }
 
 .arm-dot {

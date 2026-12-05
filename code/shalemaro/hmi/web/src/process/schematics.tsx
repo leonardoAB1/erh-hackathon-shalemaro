@@ -5,13 +5,15 @@
 // sx-accent (selected or active), sx-alarm. Every drawing is an SVG with
 // a viewBox, so it scales with its box.
 import { motion } from 'framer-motion'
+import type { CSSProperties } from 'react'
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { activeView } from '../lib/cycle'
 import { brickColour, fmt } from '../lib/format'
 import type { BlockView, Snapshot, Station, Verdict } from '../types'
 
-const MOVE_S = 0.35
+/** Short, no bounce: a jaw or the arm moving. */
+const MOVE_S = 0.25
 
 // ---------------------------------------------------------------- brick
 
@@ -25,14 +27,33 @@ export function brickKind(brick: string | null | undefined): BrickKind {
   return brick?.toLowerCase().includes('long') ? 'long' : 'short'
 }
 
-/** Stud radius, and the offsets of its shadow and highlight. */
-const STUD = 2.6
-const STUD_SHADE = { x: 0.5, y: 0.6 }
-const STUD_LIGHT = { off: 0.8, r: 1 }
+/** Stud radius, as a share of the pitch. */
+const STUD_R = 0.3
+/** A brick lighter than this relative luminance gets dark stud rings. */
+const LIGHT_BRICK = 0.18
+/** How much of the brick's colour a stud ring keeps. */
+const RING_MIX = 30
 
-/** A Lego brick from above, flat with its studs lit from the top left:
- * 2x4 when long and 2x2 when short. Centred on (x, y); `turn` in degrees.
- * An unknown brick is grey. */
+function luminance(hex: string): number {
+  const v = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * (v[0] ?? 0) + 0.7152 * (v[1] ?? 0) + 0.0722 * (v[2] ?? 0)
+}
+
+/** A stud ring with 3:1 against its brick: darker on a light brick,
+ * lighter on a dark one. */
+function studRing(fill: string): string {
+  const toward = luminance(fill) > LIGHT_BRICK ? '#000' : '#fff'
+  return `color-mix(in oklab, ${fill} ${RING_MIX}%, ${toward})`
+}
+
+/** A Lego brick from above, flat: its outline and its studs as rings, 2x4
+ * when long and 2x2 when short. The outline is a darker shade of the
+ * brick's colour (lighter in dark mode), so a light brick never vanishes
+ * on its tile. Centred on (x, y); `turn` in degrees. An unknown brick is
+ * grey. The studs are fine detail and drop out in a small drawing. */
 export function BrickGlyph({ x, y, brick, kind, scale = 1, turn = 0,
   accent, known = true }: {
   x: number
@@ -50,22 +71,17 @@ export function BrickGlyph({ x, y, brick, kind, scale = 1, turn = 0,
   const h = 2 * PITCH
   const fill = known && brick ? brickColour(brick) : 'var(--brick-unknown)'
   return (
-    <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${scale})`}>
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={1.2}
-        fill={fill} className={cn(accent && 'sx-accent')} />
-      {Array.from({ length: studs * 2 }, (_, i) => {
-        const cx = -w / 2 + PITCH / 2 + (i % studs) * PITCH
-        const cy = -h / 2 + PITCH / 2 + Math.floor(i / studs) * PITCH
-        return (
-          <g key={i}>
-            <circle cx={cx + STUD_SHADE.x} cy={cy + STUD_SHADE.y} r={STUD}
-              className="stud-shade" />
-            <circle cx={cx} cy={cy} r={STUD} fill={fill} />
-            <circle cx={cx - STUD_LIGHT.off} cy={cy - STUD_LIGHT.off}
-              r={STUD_LIGHT.r} className="stud-light" />
-          </g>
-        )
-      })}
+    <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${scale})`}
+      style={{ '--brick': fill } as CSSProperties}>
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={1.6}
+        fill={fill} className={cn('brick', accent && 'sx-accent')} />
+      {Array.from({ length: studs * 2 }, (_, i) => (
+        <circle key={i} r={PITCH * STUD_R} className="stud detail"
+          fill={fill} style={known && brick
+            ? { '--stud': studRing(fill) } as CSSProperties : undefined}
+          cx={-w / 2 + PITCH / 2 + (i % studs) * PITCH}
+          cy={-h / 2 + PITCH / 2 + Math.floor(i / studs) * PITCH} />
+      ))}
     </g>
   )
 }
@@ -126,7 +142,7 @@ export function PickSchematic({ count, picking, brick }: {
         const target = picking && i === shown.length - 1
         return (
           <BrickGlyph key={i} x={slot.x} y={slot.y} turn={slot.turn}
-            scale={0.85} brick={target ? brick : null}
+            scale={0.85} brick={target ? brick : null} accent={target}
             kind={target ? undefined : 'short'} known={target} />
         )
       })}
@@ -171,10 +187,13 @@ export function GripperSchematic({ holding, brick, active }: {
       <path d="M30 32 L30 84 Q30 90 36 90 L42 90 L42 84 L38 84 L38 32 Z"
         className="sx-full" />
       {holding && (
-        <g className={cn(active && 'sx-accent')}>
-          <rect x={41} y={58} width={18} height={20} rx={1.5} fill={fill} />
-          <rect x={43} y={55} width={5} height={3} fill={fill} />
-          <rect x={52} y={55} width={5} height={3} fill={fill} />
+        <g style={{ '--brick': fill } as CSSProperties}>
+          <rect x={43} y={55} width={5} height={3} fill={fill}
+            className="brick detail" />
+          <rect x={52} y={55} width={5} height={3} fill={fill}
+            className="brick detail" />
+          <rect x={41} y={58} width={18} height={20} rx={1.5} fill={fill}
+            className={cn('brick', active && 'sx-accent')} />
         </g>
       )}
       <motion.g initial={false}
@@ -192,12 +211,16 @@ export function GripperSchematic({ holding, brick, active }: {
 
 // -------------------------------------------------------------- inspect
 
-/** The camera drawing's height: the usual one, and a longer cone for a
- * portrait tile. */
+/** The camera drawing's height: the usual one, and longer view lines
+ * for a portrait tile. */
 const CAM_BOX_H = { wide: 64, tall: 100 }
+/** Where the view lines leave the lenses and how far they spread. */
+const LENS_X = [32, 68]
+const VIEW_SPREAD = 10
 
-/** The RealSense from above with its view cone onto the held brick. The
- * cone turns teal while it looks. `tall` draws a longer cone. */
+/** The RealSense from above: a bar with two round lenses, and dashed view
+ * lines down to the held brick. Looking, the lines turn teal; the tile's
+ * state word says so too. `tall` draws longer lines. */
 export function CameraSchematic({ brick, looking, tall, className }: {
   brick: string | null
   looking: boolean
@@ -205,20 +228,25 @@ export function CameraSchematic({ brick, looking, tall, className }: {
   className?: string
 }) {
   const h = tall ? CAM_BOX_H.tall : CAM_BOX_H.wide
-  const foot = h - 6
+  const foot = h - 14
   return (
     <svg viewBox={`0 0 100 ${h}`} className={cn('schematic size-full',
       className)}
       preserveAspectRatio="xMidYMid meet" role="img"
       aria-label={looking ? 'Inspect camera, looking' : 'Inspect camera'}>
-      <path d={`M30 16 L14 ${foot} L86 ${foot} L70 16 Z`}
-        className={looking ? 'cone cone-on' : 'cone'} />
-      <rect x={18} y={4} width={64} height={14} rx={7} className="sx-full" />
-      {[34, 66].map((cx) => (
-        <circle key={cx} cx={cx} cy={11} r={3.5} className="lens" />
+      <rect x={14} y={4} width={72} height={16} rx={8} className="sx-soft" />
+      {LENS_X.map((cx) => (
+        <g key={cx}>
+          <circle cx={cx} cy={12} r={5.5} className="sx-full" />
+          <circle cx={cx} cy={12} r={2} className="lens-glint detail" />
+        </g>
       ))}
-      {brick && <BrickGlyph x={50} y={(16 + foot) / 2 + 4} brick={brick}
-        scale={tall ? 1.1 : 0.85} />}
+      <path d={`M${LENS_X[0]} 18 L${(LENS_X[0] ?? 0) - VIEW_SPREAD} ${foot}`
+        + ` M${LENS_X[1]} 18 L${(LENS_X[1] ?? 0) + VIEW_SPREAD} ${foot}`}
+        className={cn('sx-line', looking && 'sx-accent')}
+        strokeDasharray="3 3" />
+      {brick && <BrickGlyph x={50} y={foot - 2} brick={brick}
+        scale={tall ? 1.1 : 0.9} />}
     </svg>
   )
 }
@@ -327,7 +355,7 @@ export function TraySchematic({ count, bricks, tag }: {
       {tag != null && (
         <g transform={`translate(${tx} ${ty})`}>
           <rect x={-TAG / 2} y={-TAG / 2} width={TAG} height={TAG}
-            className="tag-outer" />
+            className="tag-outer tag-edge" />
           <rect x={-TAG / 4} y={-TAG / 4} width={TAG / 2} height={TAG / 2}
             className="tag-inner" />
           <rect x={-TAG / 4} y={-TAG / 4} width={TAG / 4} height={TAG / 4}
@@ -465,12 +493,12 @@ export function ArmView({ all, at }: { all: Spot[], at: string | null }) {
           here={s.id === target.id} />
       ))}
       <circle cx={base.x} cy={base.y} r={BASE_R} className="sx-soft" />
-      <motion.path initial={false} className="capsule"
-        animate={{ d: `M${base.x} ${base.y} L${mid.x} ${mid.y}` }}
-        transition={move} />
-      <motion.path initial={false} className="capsule"
-        animate={{ d: `M${mid.x} ${mid.y} L${tip.x} ${tip.y}` }}
-        transition={move} />
+      {['capsule-edge', 'capsule'].map((cls) => (
+        <motion.path key={cls} initial={false} className={cls}
+          animate={{ d: `M${base.x} ${base.y} L${mid.x} ${mid.y} `
+            + `L${tip.x} ${tip.y}` }}
+          transition={move} />
+      ))}
       <motion.circle initial={false} r={JOINT_R} className="sx-full"
         animate={{ cx: mid.x, cy: mid.y }} transition={move} />
       <motion.circle initial={false} r={DOT_R} className="arm-dot"
