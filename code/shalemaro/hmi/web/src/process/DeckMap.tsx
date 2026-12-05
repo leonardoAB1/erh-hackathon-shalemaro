@@ -1,11 +1,14 @@
-// The cell as one deck: a single grid of flat tiles, sized roughly like
-// the real stations and laid out like the cell: pick area, gripper and
-// inspect, then the trays in front, and Home under all of them as a full
-// width strip, the base the arm leaves from to reach any station. Each
-// tile shows a live schematic of what it holds; the active tile is
-// framed, a tile with an alert turns amber. No lines, no moving token.
+// The cell as one deck: a single grid of flat tiles in process order.
+// Wide: pick area, gripper, inspect, then the trays stacked in one column
+// on the right (good, bad, defect), and Home under all of them as a full
+// width strip, the base the arm leaves from to reach any station. Narrow:
+// pick area, gripper and inspect, then the trays in a row, then Home.
+// Tiles move to their new place when the arrangement changes. Each tile
+// draws its station from above; the active tile is framed, a tile with an
+// alert turns amber. No lines, no moving token.
 import * as Popover from '@radix-ui/react-popover'
-import { type ReactNode, useRef } from 'react'
+import { motion } from 'framer-motion'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DeviceChip } from '../components/ui'
 import type { Hmi } from '../connection'
 import { STEP_WORDS } from '../fsm'
@@ -14,7 +17,7 @@ import { activeView, stationSteps, TRAY_ROLES } from '../lib/cycle'
 import { fmt } from '../lib/format'
 import type { Snapshot, Station } from '../types'
 import {
-  armStation, GripperSchematic, PickSchematic, ScoreSchematic,
+  armStation, CameraSchematic, GripperSchematic, PickSchematic, ScoreBar,
   TravelBox, TraySchematic,
 } from './schematics'
 import { StepTrack } from './cards'
@@ -22,13 +25,23 @@ import { StationWindow } from './StationWindow'
 import { deviation, skillWord, stateWord } from './words'
 
 const GRASP_TRIES = 3
+/** Steps in which the inspect camera has the brick in view. */
+const SEEN = ['identify', 'inspect', 'decide', 'ask']
 /** Steps in which the chosen tray says it is next or being placed. */
 const SORTING = ['decide', 'ask', 'place']
 const TRAY_ORDER: Record<string, number> = {
-  bad_tray: 0,
-  defect_tray: 1,
-  good_tray: 2,
+  good_tray: 0,
+  bad_tray: 1,
+  defect_tray: 2,
 }
+/** A deck at least this much wider than high puts the trays in a column
+ * on the right of the process row. */
+const WIDE_ASPECT = 1.45
+/** Wide columns, in shares: pick area, gripper, inspect, trays. */
+const WIDE_SHARES = [3, 2, 2, 2]
+/** The wide Home strip, as a share of one tray row per tray. */
+const WIDE_ARM_PER_TRAY = 0.32
+const TILE_MOVE_S = 0.35
 /** Middle row widths, in shares: the pick area is the widest station. */
 const PICK_SHARE = 2
 const GRIPPER_SHARE = 1
@@ -44,7 +57,28 @@ function gcd(a: number, b: number): number {
   return b ? gcd(b, a % b) : a
 }
 
-/** grid-template-areas for the cell: every row spans the same columns. */
+/** grid-template-areas for a wide deck: the process row with the trays
+ * stacked on the right, Home under all of them. */
+function wideLayout(middle: Station[], trays: Station[], arm?: Station) {
+  const shares = middle.map((s) => (
+    s.role === 'gripper' ? WIDE_SHARES[1] ?? 1
+      : s.role === 'inspect' ? WIDE_SHARES[2] ?? 1 : WIDE_SHARES[0] ?? 1))
+  const trayShare = trays.length ? WIDE_SHARES[3] ?? 1 : 0
+  const cols = shares.reduce((a, b) => a + b, 0) + trayShare
+  const cells = (name: string, n: number) => Array<string>(n).fill(name)
+  const top = middle.flatMap((_, i) => cells(`m${i}`, shares[i] ?? 1))
+  const rows = Math.max(1, trays.length)
+  const areas = Array.from({ length: rows }, (_, r) =>
+    [...top, ...cells(`t${r}`, trayShare)].join(' '))
+  if (arm) areas.push(cells('arm', cols).join(' '))
+  const heights = [`repeat(${rows}, minmax(0, 1fr))`,
+    arm ? `minmax(0, ${rows * WIDE_ARM_PER_TRAY}fr)` : null]
+  return { areas: areas.map((r) => `"${r}"`).join(' '), cols,
+    rows: heights.filter(Boolean).join(' ') }
+}
+
+/** grid-template-areas for a narrow deck: every row spans the same
+ * columns. */
 function layout(middle: Station[], trays: Station[], arm?: Station) {
   const shares = middle.map((s) => (
     s.role === 'gripper' ? GRIPPER_SHARE
@@ -96,7 +130,9 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
 }) {
   return (
     <Popover.Trigger asChild>
-      <button type="button" style={{ gridArea: area }}
+      <motion.button type="button" style={{ gridArea: area }}
+        layout layoutId={`tile-${station.id}`}
+        transition={{ layout: { duration: TILE_MOVE_S, ease: 'easeInOut' } }}
         aria-label={`${station.label}. Open its window`}
         className={cn(
           '@container relative min-h-0 min-w-0 cursor-pointer rounded-[3px]',
@@ -119,17 +155,20 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
               {picture}
             </span>
             <span className={cn('flex min-w-0 flex-col text-sm text-mute',
-              'compact:hidden', wide ? 'w-44 shrink-0 @max-[68rem]:hidden'
-                : 'items-center text-center')}>
+              wide ? 'w-44 shrink-0 @max-[68rem]:w-auto'
+                : 'items-center text-center compact:hidden')}>
               {lines.map((line, i) => (
-                <span key={i} className="max-w-full truncate">{line}</span>
+                <span key={i} className={cn('max-w-full truncate',
+                  wide && i > 0 && 'compact:hidden @max-[68rem]:hidden')}>
+                  {line}
+                </span>
               ))}
             </span>
             {extra}
           </span>
           {chip}
         </span>
-      </button>
+      </motion.button>
     </Popover.Trigger>
   )
 }
@@ -144,6 +183,18 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   trayBricks: Record<string, (string | null)[]>
 }) {
   const container = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(true)
+  useEffect(() => {
+    const el = container.current
+    if (!el) return undefined
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      setWide(height > 0 && width / height >= WIDE_ASPECT)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const armAt = useRef<string | null>('home')
   armAt.current = armStation(snapshot) ?? armAt.current
 
@@ -154,7 +205,8 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   const middle = of('pick_area', 'input_tray', 'gripper', 'inspect')
   const trays = of(...TRAY_ROLES).sort((a, b) =>
     (TRAY_ORDER[a.role] ?? 1) - (TRAY_ORDER[b.role] ?? 1))
-  const grid = layout(middle, trays, arm)
+  const grid = wide ? wideLayout(middle, trays, arm)
+    : layout(middle, trays, arm)
   const block = snapshot.block
   const live = snapshot.run_state !== 'idle'
   const step = snapshot.step
@@ -182,7 +234,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
         return <DeckTile {...common}
           picture={<span className="aspect-square h-full max-w-full">
             <PickSchematic count={station.count}
-              picking={step === 'pick'} />
+              picking={step === 'pick'} brick={block?.brick} />
           </span>}
           lines={[alert ?? word]}
           chip={<Chip value={station.count} caption="left" />} />
@@ -190,9 +242,10 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
         const holding = word === 'Holding' || word === 'Checking'
         const tries = block?.grasp_attempts ?? 0
         return <DeckTile {...common}
-          picture={<span className="aspect-[5/4] h-full max-w-full">
+          picture={<span className="aspect-square h-full max-w-full">
             <GripperSchematic holding={holding}
-              brick={block?.brick ?? null} />
+              brick={block?.brick ?? null}
+              active={common.tone === 'active'} />
           </span>}
           lines={[alert ?? (tries && word !== 'Empty'
             ? `Try ${tries} of ${GRASP_TRIES}, ${word.toLowerCase()}`
@@ -202,21 +255,25 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
       }
       case 'inspect':
         return <DeckTile {...common}
-          picture={<span className="flex w-full max-w-72 items-center">
-            <ScoreSchematic block={block} />
+          picture={<span className={cn('flex size-full min-h-0 max-w-72',
+            'flex-col items-center justify-center gap-2')}>
+            <span className="flex min-h-0 w-full flex-1 justify-center">
+              <CameraSchematic looking={running != null}
+                brick={SEEN.includes(step ?? '') ? block?.brick ?? null
+                  : null} />
+            </span>
+            <ScoreBar block={block} />
           </span>}
           lines={[alert ?? word, block?.defect_type ?? '']} />
       default:
         return <DeckTile {...common}
           picture={<span className="aspect-square h-full max-w-full">
-            <TraySchematic count={station.count}
+            <TraySchematic count={station.count} tag={station.tag}
               bricks={trayBricks[station.id] ?? []} />
           </span>}
-          lines={[alert ?? `${station.count} placed`,
-            block?.target_station === station.id && live
-              && SORTING.includes(step ?? '') ? word : '']}
-          chip={station.tag != null
-            ? <Chip value={station.tag} caption="tag" /> : undefined} />
+          lines={[alert ?? (block?.target_station === station.id && live
+            && SORTING.includes(step ?? '') ? word : 'Waiting')]}
+          chip={<Chip value={station.count} caption="placed" />} />
     }
   }
 

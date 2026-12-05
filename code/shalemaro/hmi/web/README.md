@@ -31,19 +31,23 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
 
 - Status bar: machine, mode, block, alarms, devices (NE 107), STOP.
 - Rail: Process, Performance, Alarms.
-- Process: one deck map of the cell, a grid of flat tiles sized and
-  placed like the real stations: pick area, gripper and inspect, then the
-  trays in front, and a full-width Home strip under all of them (a
-  top-view travel box with a dot where the arm works, its state and the
-  cycle steps). Each tile
-  draws a live schematic of what it holds: blocks left in the black
-  square, the jaws open or closed on the brick, the score against the
-  limit, one square per block placed on each tray. The active tile is
-  framed in teal; a tile with an alert turns amber. Click a tile for its
-  window (pose, tag binding, strategy, last attempts, camera). Last
-  events under the deck. The snapshot carries no block positions or arm
-  pose, so the marks in the square and the travel box are schematic, and
-  tray squares are coloured only for blocks this page saw placed.
+- Process: one deck map of the cell in process order. Wide: pick area,
+  gripper, inspect, then the trays stacked in one column on the right
+  (good, bad, defect), with a full-width Home strip under all of them.
+  Narrow: pick area, gripper and inspect, then the trays in a row, then
+  Home. Tiles glide to their new place when the arrangement changes.
+  Each tile draws its station from above as the overhead camera sees
+  it: the black tape square with its bricks, the SO-101 gripper (fixed
+  finger, jaw on a pivot), the RealSense over the score, round plates
+  with their AprilTag, and the arm in the Home strip with a dot where it
+  works. Bricks are 2x4 or 2x2 by type, grey until identified. The
+  active tile is framed in teal; a tile with an alert turns amber. Click
+  a tile for its window. Last events under the deck. The snapshot
+  carries no block positions or arm pose, so brick spots in the square
+  and the arm are schematic, and tray bricks are coloured only for
+  blocks this page saw placed.
+- Drawing board: `?board=1` shows every drawing in every state, light
+  and dark.
 - Run bar at the bottom: the only place for Pause, Start, One cycle,
   Stop cycle and Reset.
 - Cameras on the right, the active station's camera outlined.

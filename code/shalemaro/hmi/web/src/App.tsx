@@ -1,5 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs'
 import * as Tooltip from '@radix-ui/react-tooltip'
+import { MotionConfig } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { AlarmBanner } from './components/AlarmBanner'
 import { Cameras } from './components/Cameras'
@@ -51,6 +52,7 @@ export default function App() {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <Tooltip.Provider>
       <div className="flex h-full flex-col">
         <StatusBar hmi={hmi} theme={theme} toggleTheme={toggleTheme} />
@@ -82,5 +84,6 @@ export default function App() {
         </Tabs.Root>
       </div>
     </Tooltip.Provider>
+    </MotionConfig>
   )
 }

@@ -57,18 +57,22 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
   const rows = cycleRows(snapshot)
   return (
     <ol aria-label="Cycle steps" className={cn(
-      'grid min-w-0 flex-1 gap-x-1 gap-y-2 self-center',
-      'grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]')}>
+      // Always one row. In a narrow Home strip only the running step
+      // keeps its name, over three cells; the others show their mark.
+      'grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-x-1',
+      'self-center')}>
       {rows.map(({ step, status, view }) => {
         const active = status === 'active' || status === 'held'
         return (
-          <li key={step} className={cn(
+          <li key={step} title={STEP_WORDS[step]} className={cn(
             'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-sm',
+            active && '@max-[56rem]:col-span-3',
             active ? 'border-accent' : status === 'done' ? 'border-draw'
               : 'border-line',
             status === 'upcoming' && 'text-mute',
           )}>
-            <span className={cn('flex items-center gap-1 whitespace-nowrap',
+            <span className={cn('flex min-w-0 items-center gap-1',
+              'whitespace-nowrap',
               active && 'font-bold')}>
               {status === 'done' && (
                 <Check size={14} className="shrink-0 text-ok"
@@ -81,7 +85,10 @@ export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
               {!active && status !== 'done' && (
                 <Circle size={14} className="shrink-0" aria-label="Next" />
               )}
-              <span className="leading-4">{STEP_WORDS[step]}</span>
+              <span className={cn('min-w-0 truncate leading-4',
+                !active && '@max-[56rem]:hidden')}>
+                {STEP_WORDS[step]}
+              </span>
             </span>
             <span className={cn('flex h-4 items-center gap-1 text-xs',
               'text-mute tabular-nums compact:hidden @max-[68rem]:hidden')}>

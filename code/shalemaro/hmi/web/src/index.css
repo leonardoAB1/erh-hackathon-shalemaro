@@ -34,6 +34,10 @@
   --p3-tint: #fdf7dc;
   --draw: #8a8a94;
   --draw-fill: #4a4a52;
+  --soft: #ececf0;
+  --brick-unknown: #c9c9d1;
+  --tape: #141416;
+  --tape-edge: #6b6b76;
   --video: #000000;
 }
 
@@ -56,6 +60,10 @@
   --p3-tint: #302a10;
   --draw: #7b7b86;
   --draw-fill: #c9c9d1;
+  --soft: #26262c;
+  --brick-unknown: #4a4a52;
+  --tape: #050506;
+  --tape-edge: #9a9aa6;
 }
 
 @theme inline {
@@ -148,9 +156,102 @@ body {
   }
 }
 
-/* Deck schematics: thin strokes that keep their width at any size. */
+/* Deck schematics: thin strokes that keep their width at any size, and
+   one small vocabulary: line, soft body, full (holds something), accent
+   (selected or active), alarm. */
 .schematic * {
   vector-effect: non-scaling-stroke;
+}
+
+.sx-line {
+  fill: none;
+  stroke: var(--draw);
+  stroke-width: 1.5;
+}
+
+.sx-soft {
+  fill: var(--soft);
+  stroke: var(--draw);
+  stroke-width: 1.5;
+}
+
+.sx-full {
+  fill: var(--draw-fill);
+  stroke: none;
+}
+
+.sx-ink {
+  stroke: var(--ink);
+}
+
+.schematic .sx-accent {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.schematic .sx-alarm {
+  stroke: var(--warn);
+  stroke-width: 2.5;
+}
+
+/* The black tape square; a light edge keeps it readable on dark. */
+.sx-tape {
+  fill: var(--tape);
+  stroke: var(--tape-edge);
+  stroke-width: 1;
+}
+
+.brick {
+  stroke: rgb(0 0 0 / 0.4);
+  stroke-width: 1;
+}
+
+.stud {
+  stroke: rgb(0 0 0 / 0.3);
+  stroke-width: 0.75;
+}
+
+.lens-glint {
+  fill: var(--soft);
+}
+
+/* An AprilTag is printed black on white, in either theme. */
+.tag-outer {
+  fill: #111114;
+}
+
+.tag-inner {
+  fill: #ffffff;
+}
+
+.tag-label {
+  fill: var(--ink);
+  font: 600 9px var(--font-sans);
+}
+
+.spot-label {
+  fill: var(--mute);
+  font: 7px var(--font-sans);
+  text-anchor: middle;
+}
+
+.arm-links {
+  fill: none;
+  stroke: var(--draw-fill);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.arm-dot {
+  fill: var(--accent);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+
+@container (max-width: 12rem) {
+  .travel .spot-label {
+    display: none;
+  }
 }
 
 /* Last events: newest first, down then across, never a cut row. Beside
