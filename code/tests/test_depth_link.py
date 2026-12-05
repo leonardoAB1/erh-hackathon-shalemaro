@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from shalemaro.perception.depth_link import saved_episodes
+from shalemaro.perception.depth_link import is_same_episode, saved_episodes
 from shalemaro.perception.depth_recorder import RecordingState
 
 NS = 1_000_000_000
@@ -65,3 +65,10 @@ def test_linked_file_must_belong_to_the_same_recording(tmp_path: Path) -> None:
 
     np.savez(path, depth=np.zeros(1), episode_start_ns=np.int64(5 * NS))
     assert is_linked(path, episode)
+
+
+def test_recording_may_run_on_until_the_save_event() -> None:
+    assert is_same_episode(40.9, 43.7)  # saved 2.8 s after the last frame
+    assert is_same_episode(30.0, 29.8)
+    assert not is_same_episode(42.5, 5.8)  # depth recorder missed it
+    assert not is_same_episode(30.0, 36.0)
