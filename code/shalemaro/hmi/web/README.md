@@ -71,9 +71,31 @@ panel and cameras), the process panel, the deck and each tile.
   beside the drawing in a broad tile. Inspect draws the camera right
   above the score, one group, with the held brick under the lenses.
 - The Home strip is as high as its content: the travel box, the motion
-  state and the step track.
+  state and the step track. The track never cuts a word: when narrow it
+  uses short names (Grasp, ID), then drops the marks, then keeps only the
+  running step's name. Times sit under the names; full names, times and
+  devices are in each step's tooltip.
+- A portrait tile puts the chip above the drawing, and the gripper and
+  the inspect camera's view cone grow taller to use the height.
 - A small deck hides the state lines; the Home strip drops its state text
   and step times when it is narrow.
+
+## Drawings
+
+Every station is drawn as the real object. `?board=1` shows each drawing
+in every state, light and dark; `?options=1` is a dev page with the
+design options the current drawings were picked from.
+
+- Brick: flat from above, studs lit from the top left, 2x4 or 2x2.
+- Pick area: the black tape square, a teal crosshair on the brick being
+  picked.
+- Gripper: the SO-101 gripper from the side, with the curved jaw.
+- Inspect: the camera bar from above with a view cone that turns teal
+  while it looks, and the held brick in it.
+- Trays: the plate from above with its AprilTag, bricks in a grid.
+- Home: the arm from above as white capsule links, with the black square
+  and the plates for context.
+- Verdicts: outlined circles with a check, an x or a question mark.
 
 ## Files
 

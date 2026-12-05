@@ -51,61 +51,81 @@ export function QuestionCard({ snapshot, send }: {
   )
 }
 
-/** The cycle's steps as one row, for the arm strip: a mark per step,
- * then its time and device once it ran. */
+/** Short step names for a narrow track. Words are never cut: the track
+ * moves to these, then drops the marks, then keeps only the running
+ * step's name. */
+const SHORT_WORDS: Record<string, string> = {
+  check_grasp: 'Grasp',
+  identify: 'ID',
+}
+
+/** The cycle's steps as one row, for the arm strip: a mark and name per
+ * step, then its time once it ran. Every step's time, device and full name
+ * are in its tooltip. */
 export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
   const rows = cycleRows(snapshot)
   return (
-    <ol aria-label="Cycle steps" className={cn(
-      // Always one row. In a narrow Home strip only the running step
-      // keeps its name, over three cells; the others show their mark.
-      'grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-x-1',
-      'self-center')}>
-      {rows.map(({ step, status, view }) => {
-        const active = status === 'active' || status === 'held'
-        return (
-          <li key={step} title={STEP_WORDS[step]} className={cn(
-            'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-base',
-            active && '@max-[56rem]:col-span-3',
-            active ? 'border-accent' : status === 'done' ? 'border-draw'
-              : 'border-line',
-            status === 'upcoming' && 'text-mute',
-          )}>
-            <span className={cn('flex min-w-0 items-center gap-1',
+    <div className="@container/track min-w-0 flex-1 self-center">
+      <ol aria-label="Cycle steps" className={cn(
+        'grid grid-flow-col justify-between gap-x-3 auto-cols-auto',
+        '@max-[30rem]/track:auto-cols-[minmax(0,1fr)]',
+        '@max-[30rem]/track:gap-x-1')}>
+        {rows.map(({ step, status, view }) => {
+          const active = status === 'active' || status === 'held'
+          const time = view?.latency_ms != null
+            ? fmt(view.latency_ms, view.latency_ms < 10 ? 1 : 0, ' ms') : ''
+          const tip = [STEP_WORDS[step], time, view?.device]
+            .filter(Boolean).join(', ')
+          return (
+            <li key={step} title={tip} className={cn(
+              'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-base',
               'whitespace-nowrap',
-              active && 'font-bold')}>
-              {status === 'done' && (
-                <Check size="1rem" className="shrink-0 text-ok"
-                  aria-label="Done" />
-              )}
-              {active && (
-                <Play size="1rem" fill="currentColor"
-                  className="shrink-0 text-accent" aria-label="Running" />
-              )}
-              {!active && status !== 'done' && (
-                <Circle size="1rem" className="shrink-0" aria-label="Next" />
-              )}
-              <span className={cn('min-w-0 truncate leading-5',
-                !active && '@max-[56rem]:hidden')}>
-                {STEP_WORDS[step]}
-              </span>
-            </span>
-            <span className={cn('flex h-5 items-center gap-1 text-sm',
-              'text-mute tabular-nums compact:hidden @max-[68rem]:hidden')}>
-              {view?.latency_ms != null && (
-                <span className="truncate">
-                  {fmt(view.latency_ms, view.latency_ms < 10 ? 1 : 0, ' ms')}
+              active && '@max-[30rem]/track:col-span-3',
+              active ? 'border-accent' : status === 'done' ? 'border-draw'
+                : 'border-line',
+              status === 'upcoming' && 'text-mute',
+            )}>
+              <span className={cn('flex items-center gap-1',
+                active && 'font-bold')}>
+                <span className={cn('inline-flex shrink-0',
+                  !active && '@max-[38rem]/track:hidden')}>
+                  {status === 'done' && (
+                    <Check size="1rem" className="text-ok"
+                      aria-label="Done" />
+                  )}
+                  {active && (
+                    <Play size="1rem" fill="currentColor"
+                      className="text-accent" aria-label="Running" />
+                  )}
+                  {!active && status !== 'done' && (
+                    <Circle size="1rem" aria-label="Next" />
+                  )}
                 </span>
+                <span className={cn('leading-5 @max-[48rem]/track:hidden')}>
+                  {STEP_WORDS[step]}
+                </span>
+                <span className={cn('hidden leading-5',
+                  '@max-[48rem]/track:inline',
+                  !active && '@max-[30rem]/track:hidden')}>
+                  {SHORT_WORDS[step] ?? STEP_WORDS[step]}
+                </span>
+              </span>
+              <span className={cn('flex h-5 items-center gap-1 text-sm',
+                'text-mute tabular-nums compact:hidden',
+                '@max-[30rem]/track:hidden')}>
+                {time}
+                <span className="@max-[60rem]/track:hidden">
+                  <DeviceChip device={view?.device} />
+                </span>
+              </span>
+              {view?.note && (
+                <span className="truncate text-xs text-warn">{view.note}</span>
               )}
-              <DeviceChip device={view?.device} />
-            </span>
-            {view?.note && (
-              <span className="truncate text-xs text-warn">{view.note}</span>
-            )}
-          </li>
-        )
-      })}
-    </ol>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }
 

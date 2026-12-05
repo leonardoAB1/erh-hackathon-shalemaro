@@ -9,11 +9,11 @@ import {
 } from '../process/schematics'
 
 const SPOTS: Spot[] = [
-  { id: 'pick_area', label: 'Pick area', x: 0, y: 0 },
-  { id: 'inspect', label: 'Inspect', x: -0.06, y: 0.24 },
-  { id: 'good', label: 'Good tray', x: 0.25, y: -0.15 },
-  { id: 'bad', label: 'Bad tray', x: 0.25, y: 0.15 },
-  { id: 'home', label: 'Home', x: -0.12, y: 0.14 },
+  { id: 'pick_area', label: 'Pick area', role: 'pick_area', x: 0, y: 0 },
+  { id: 'inspect', label: 'Inspect', role: 'inspect', x: -0.06, y: 0.24 },
+  { id: 'good', label: 'Good tray', role: 'good_tray', x: 0.25, y: -0.15 },
+  { id: 'bad', label: 'Bad tray', role: 'bad_tray', x: 0.25, y: 0.15 },
+  { id: 'home', label: 'Home', role: 'home', x: -0.12, y: 0.14 },
 ]
 
 function block(verdict: Verdict | null, score: number | null): BlockView {
