@@ -207,6 +207,43 @@ It writes `depth/<dataset>/episode_<index>_<serial>.npz` with `depth`,
 mismatch is reported and skipped. While the recorder is attached, a camera
 stays open after Studio closes it.
 
+## Offline depth extraction
+
+Use the overhead depth recording and the RGB-depth alignment manifest. Build a
+reference from ten depth samples with the taped workspace visibly empty in the
+matched RGB frames. Mark the four outside corners of the black-tape outline in
+perimeter order on a reference RGB frame. Use RGB pixel coordinates with the
+origin at the upper left. The depth is aligned to that image grid.
+
+For the recorded `pick-demos` camera pose, run from `code/` with `ffmpeg` and
+`ffprobe` available. Set `depth_data` to the absolute path of the gitignored
+dataset root shared by your worktrees.
+
+```bash
+mkdir -p "$depth_data/depth/extraction"
+pixi run python -m shalemaro.perception.depth_replay reference \
+    "$depth_data/depth/pick-demos/episode_033_243622060230.npz" \
+    "$depth_data/depth/extraction/tape-reference.npz" \
+    --samples 107 108 109 110 111 112 113 114 115 116 \
+    --tape-corners 286 205 427 128 530 208 380 303
+
+pixi run python -m shalemaro.perception.depth_replay replay \
+    "$depth_data/depth/pick-demos-alignment.json" \
+    "$depth_data/depth/extraction/tape-reference.npz" \
+    "$depth_data/depth/extraction/tape-replay" --data-root "$depth_data" \
+    --height-mm 12 --min-area 400
+```
+
+The command writes a preview MP4 and JSONL detections into a new directory.
+Yellow outlines the tape and cyan marks candidates. Each JSONL record includes
+the zero-based RGB and preview frame indices. The preview plays depth samples
+at 5 fps. Add `--episode N` to replay one episode, or repeat it for a subset.
+Rebuild the reference and mark the corners again if the overhead camera moves.
+
+Height is the median change in depth along the camera axis. A hand or gripper
+inside the tape can also produce a candidate. Touching objects can form one
+region.
+
 ## Modal setup
 
 Studio trains on Modal GPUs through one training target, `shalemaro-modal`,
