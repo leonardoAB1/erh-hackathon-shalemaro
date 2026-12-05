@@ -21,7 +21,7 @@ tmux new-session -d -s "$SESSION" -n backend \
 tmux new-window -t "$SESSION" -n ui \
     ". '$HOME/.nvm/nvm.sh' && cd '$STUDIO_DIR/application/ui' && npm run start; bash"
 tmux new-window -t "$SESSION" -n monitor \
-    "cd '$REPO_DIR/code' && \$HOME/.pixi/bin/pixi run monitor; bash"
+    "cd '$REPO_DIR/code' && SHALEMARO_DATA_DIR='$SHALEMARO_DATA_DIR' \$HOME/.pixi/bin/pixi run monitor; bash"
 tmux new-window -t "$SESSION" -n backup \
-    "cd '$REPO_DIR/code' && \$HOME/.pixi/bin/pixi run backup; bash"
+    "cd '$REPO_DIR/code' && SHALEMARO_DATA_DIR='$SHALEMARO_DATA_DIR' \$HOME/.pixi/bin/pixi run backup; bash"
 echo "Started. UI on http://localhost:3000 (forward port 3000 and 7860 over SSH)"

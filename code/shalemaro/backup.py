@@ -76,20 +76,22 @@ def main() -> None:
     args = parser.parse_args()
 
     api = HfApi()
-    repo = repo_id(api)
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
 
     if args.command == "restore":
+        repo = repo_id(api)
         snapshot_download(repo, repo_type=REPO_TYPE, local_dir=folder)
         print(f"Restored {repo} into {folder}")
         return
 
-    print(f"Backing up {folder} to {repo} every {args.interval} s")
+    print(f"Backing up {folder} every {args.interval} s")
     while True:
         try:
+            # Resolved each round, so a login made later is picked up.
+            repo = repo_id(api)
             back_up_once(api, repo, folder)
-            print(f"{datetime.now(UTC):%H:%M:%S} backup done")
+            print(f"{datetime.now(UTC):%H:%M:%S} backup to {repo} done")
         except Exception as error:  # noqa: BLE001
             # A dropped connection must not end the backup loop.
             print(f"{datetime.now(UTC):%H:%M:%S} backup failed: {error}")
