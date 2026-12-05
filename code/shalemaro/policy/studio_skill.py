@@ -93,7 +93,15 @@ def parse_pose(raw: Any) -> dict[str, float] | None:
 
 
 def load_pose(name: str, path: Path | None = None) -> dict[str, float] | None:
-    """``[poses.<name>]`` from station.toml, or None if it is not there."""
+    """``[poses.<name>]`` from station.toml, or None if it is not there or
+    still a ``placeholder``, as the IK fallback (#69) writes it::
+
+        [poses.inspect]
+        shoulder_pan = 0.0
+        shoulder_lift = -30.0
+        ...
+        gripper = 0.0
+    """
     if path is None:
         from shalemaro.config import DEFAULT_CONFIG
 
@@ -106,7 +114,10 @@ def load_pose(name: str, path: Path | None = None) -> dict[str, float] | None:
     poses = data.get("poses")
     if not isinstance(poses, dict):
         return None
-    return parse_pose(poses.get(name))
+    pose = poses.get(name)
+    if isinstance(pose, dict) and pose.get("placeholder", False):
+        return None
+    return parse_pose(pose)
 
 
 # --- done conditions --------------------------------------------------------
@@ -204,8 +215,9 @@ class ActPolicySkill:
     """A Studio model as a skill: ACT, or a VLA with ``task`` as prompt.
 
     ``device`` is the device the model is loaded on (CPU, GPU, NPU). Load
-    it before the run with ``prepare``; ``start`` loads it too if the session
-    holds another model, at the cost of the load time.
+    it with ``prepare`` while idle, before the run. ``start`` never loads:
+    a load holds Studio's session for seconds and would delay every stop.
+    If the session holds another model, the attempt fails with ``error``.
     """
 
     session: StudioSession
@@ -213,7 +225,7 @@ class ActPolicySkill:
     name: str = "act"
     task: str = ""
     device: str = DEFAULT_DEVICE
-    done: DoneCondition | None = None
+    done: PoseReached | DoneCondition | None = None
     backend: str = DEFAULT_BACKEND
     variant: str = "original"
     hz: float = MODEL_HZ
@@ -242,7 +254,8 @@ class ActPolicySkill:
         )
 
     def prepare(self) -> Pending | None:
-        """Load the model on ``device`` unless it already is."""
+        """Load the model on ``device`` unless it already is. Only while
+        idle: the session raises ``BusyError`` while the arm is driven."""
         if self.loaded():
             return None
         return self.session.load_model(
@@ -256,14 +269,18 @@ class ActPolicySkill:
         self._last_observation = None
         self.stall.reset(now)
         self.diverge.reset()
-        if isinstance(self.done, PoseReached):
-            self.done.reset()
+        owner = getattr(self.done, "__self__", self.done)
+        if isinstance(owner, PoseReached):
+            owner.reset()
         self._commands = []
         self._running = True
+        if not self.loaded():
+            self._error = (
+                f"model {self.model_id} is not loaded on {self.device}; "
+                "prepare() it while idle"
+            )
+            return
         try:
-            loading = self.prepare()
-            if loading is not None:
-                self._commands.append(loading)
             control = model_control(
                 self.task, self.hz, self.execution, grace_s=self.grace_s
             )
@@ -294,7 +311,10 @@ class ActPolicySkill:
                     return self._fail(FailReason.DIVERGING)
         if now - observation.received > self.stale_s:
             return self._fail(FailReason.ERROR, "no joint state from Studio")
-        if self.done is not None and self.done(state, now):
+        done = self.done
+        if isinstance(done, PoseReached):
+            done = done.update
+        if done is not None and done(state, now):
             self._running = False
             if self.hold_on_done:
                 self._hold()
