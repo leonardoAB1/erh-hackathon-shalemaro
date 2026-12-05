@@ -150,13 +150,28 @@ station and your laptop find each other on any network.
 - **Policy:** [tailscale-policy.hujson](tailscale-policy.hujson), the copy of
   the live policy in the admin console (Access controls)
 
-Join from your laptop:
+Join from your laptop (about 5 minutes):
 
 1. Accept the invite at https://github.com/orgs/shalemaro-erh/invitation
 2. Install [Tailscale](https://tailscale.com/download)
 3. `sudo tailscale up`, sign in with GitHub, pick **shalemaro-erh** (not
-   your personal account)
+   your personal account). On macOS or Windows, log in the same way in the
+   Tailscale app
 4. `tailscale status` lists `shalemaro` once the station is up
+
+Connect to the station, no SSH key needed:
+
+```
+ssh <station-user>@shalemaro
+```
+
+Open Physical AI Studio in your own browser at http://localhost:3000:
+
+```
+ssh -L 3000:localhost:3000 -L 7860:localhost:7860 <station-user>@shalemaro
+```
+
+Only the station is reachable; nobody can reach your laptop.
 
 Join the station (an admin runs this, since only admins may tag):
 
