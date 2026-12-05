@@ -33,7 +33,7 @@ pixi run test
 
 - [AGENTS.md](AGENTS.md): rules for everyone working here, human or agent
 - [documentation/challenge.md](documentation/challenge.md): brief, judging,
-  hardware, schedule
+  hardware, schedule, links to Physical AI Studio and Anomalib
 - [documentation/architecture.md](documentation/architecture.md): loop,
   cameras, KPIs
 - [documentation/so101-setup.md](documentation/so101-setup.md): arm setup

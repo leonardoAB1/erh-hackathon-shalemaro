@@ -57,6 +57,16 @@ OpenVINO.
 
 Software installed as part of the challenge: Physical AI Studio and Anomalib.
 
+## Links
+
+Shared by the organisers at kickoff:
+
+- [Physical AI Studio, `erh2026` branch](https://github.com/open-edge-platform/physical-ai-studio/tree/erh2026):
+  the version for this event
+- [Robotics AI Suite](https://github.com/open-edge-platform/robotics-ai-suite)
+- [Anomalib](https://github.com/open-edge-platform/anomalib)
+- [Open Edge Platform](https://github.com/open-edge-platform)
+
 ## Schedule and venue
 
 - J Floor, Josefstrasse 206, 8005 Zurich
