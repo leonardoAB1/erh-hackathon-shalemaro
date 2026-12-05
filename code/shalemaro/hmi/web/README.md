@@ -32,9 +32,10 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
 - Status bar: machine, mode, block, alarms, devices (NE 107), STOP.
 - Rail: Process, Performance, Alarms.
 - Process: one deck map of the cell, a grid of flat tiles sized and
-  placed like the real stations. The arm strip on top (a top-view travel
-  box with a dot where the arm works, its state and the cycle steps),
-  then pick area, gripper and inspect, then the trays in front. Each tile
+  placed like the real stations: pick area, gripper and inspect, then the
+  trays in front, and a full-width Home strip under all of them (a
+  top-view travel box with a dot where the arm works, its state and the
+  cycle steps). Each tile
   draws a live schematic of what it holds: blocks left in the black
   square, the jaws open or closed on the brick, the score against the
   limit, one square per block placed on each tray. The active tile is
