@@ -139,11 +139,12 @@ Studio's dataset id is in its database and in Studio's dataset page; the
 linked depth uses the dataset's name.
 
 `scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
-is uploaded to the private Hugging Face dataset
+is uploaded to the public Hugging Face dataset
 [shalemaro-erh/shalemaro-data](https://huggingface.co/datasets/shalemaro-erh/shalemaro-data)
 in the team's Hugging Face organization (`SHALEMARO_HF_REPO`, set by
-`scripts/studio.sh`). Team members get read access as members of the
-`shalemaro-erh` organization on Hugging Face.
+`scripts/studio.sh`). Anyone can read it, logs included, so tokens and
+passwords never go in `~/shalemaro-data`. Members of the `shalemaro-erh`
+organization on Hugging Face can write to it.
 Only changed files are uploaded; caches stay out.
 
 Once per station, log in with a fine-grained Hugging Face token
