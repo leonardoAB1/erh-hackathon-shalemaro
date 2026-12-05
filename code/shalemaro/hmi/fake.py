@@ -1,0 +1,290 @@
+"""Laptop demo mode: a whole cell with no arm, cameras or models.
+
+``build_fake`` gives an orchestrator on a ``FakeCell`` with skills that take
+plausible times and sometimes fail, so fallbacks show; fake cameras; and
+metrics whose hardware figures move while the cycle figures come from the
+fake run's own logs.
+"""
+
+import math
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+
+from shalemaro.config import CellConfig
+from shalemaro.contracts import (
+    Block,
+    DeviceHealth,
+    FailReason,
+    Health,
+    Metrics,
+    ModelMetric,
+    Pose,
+    Strategy,
+)
+from shalemaro.detect.result import BAD, GOOD, DefectResult
+from shalemaro.fsm import Step
+from shalemaro.hmi.metrics import MetricsSource
+from shalemaro.orchestrator import Orchestrator, Survey, log_cycle, log_timing
+from shalemaro.skills import DONE, RUNNING, CycleContext, SkillStatus, failed
+
+BRICKS = (
+    "baby_blue_long",
+    "blue_short",
+    "green_long",
+    "green_short",
+    "pink_long",
+    "red_long",
+    "red_short",
+    "yellow_short",
+)
+DEFECT_TYPES = ("missing_stud", "crack", "chip")
+BLOCKS = 8
+THRESHOLD = 0.5
+GOOD_SHARE = 0.6
+BAD_SHARE = 0.3
+"""The rest of the blocks score close to the threshold: unsure."""
+GOOD_SCORES = (0.05, 0.4)
+BAD_SCORES = (0.6, 0.95)
+UNSURE_HALF_WIDTH = 0.04
+MISS_CHANCE = 0.1
+"""Chance the gripper turns out empty after a pick."""
+DETECT_MS = (18.0, 32.0)
+PICK_AREA_HALF_M = 0.08
+TRAY_POSES: tuple[tuple[float, float], ...] = (
+    (0.25, -0.15),
+    (0.25, 0.15),
+    (0.15, 0.25),
+    (0.15, -0.25),
+)
+"""World x, y of the trays in the order their tags appear in the config."""
+
+PICK_TICKS = 50
+PICK_IK_TICKS = 70
+PLACE_TICKS = 40
+PLACE_IK_TICKS = 50
+HOME_TICKS = 30
+"""At 20 ticks a second: 2.5 s, 3.5 s, 2 s, 2.5 s, 1.5 s."""
+PICK_FAIL_CHANCE = 0.25
+PLACE_FAIL_CHANCE = 0.1
+
+POWER_W = (18.0, 32.0)
+CPU_PCT = (15.0, 45.0)
+GPU_PCT = (5.0, 60.0)
+GPU_FREQ_MHZ = (900.0, 2000.0)
+NPU_PCT = (0.0, 40.0)
+MEM_GB = (9.0, 11.0)
+CPU_TEMP_C = (55.0, 75.0)
+WAVE_PERIOD_S = 20.0
+FAKE_SOFTWARE = {"openvino": "fake", "devices": "CPU, GPU, NPU"}
+FAKE_MODELS = (
+    ModelMetric("pick", "GPU", "FP16", "3x480x640", 41.0, 40.0, 48.0, 1),
+    ModelMetric("identify", "CPU", "FP32", "3x224x224", 3.1, 3.0, 4.2, 1),
+    ModelMetric("tags", "CPU", "FP32", "1x480x640", 6.5, 6.2, 8.0, 1),
+)
+"""Models the fake run does not time itself."""
+
+
+@dataclass
+class FakeCell:
+    """A pick area with ``blocks`` blocks that empties as they are picked.
+
+    When a survey finds the area empty a second time in a row, it refills,
+    so pressing Start again shows a fresh run.
+    """
+
+    config: CellConfig
+    blocks: int = BLOCKS
+    rng: random.Random = field(default_factory=random.Random)
+    _left: list[Block] = field(default_factory=list)
+    _held: Block | None = None
+    _empty_reported: bool = False
+    stops: int = 0
+
+    def __post_init__(self) -> None:
+        self.refill()
+
+    def refill(self) -> None:
+        self._left = [self._block(n) for n in range(self.blocks)]
+        self._empty_reported = False
+
+    def _block(self, n: int) -> Block:
+        x = self.rng.uniform(-PICK_AREA_HALF_M, PICK_AREA_HALF_M)
+        y = self.rng.uniform(-PICK_AREA_HALF_M, PICK_AREA_HALF_M)
+        yaw = self.rng.uniform(-math.pi, math.pi)
+        return Block(
+            f"b{n}", Pose("world", x, y, 0.0, yaw), self.rng.choice(BRICKS)
+        )
+
+    def survey(self) -> Survey:
+        if not self._left:
+            if self._empty_reported:
+                self.refill()
+            else:
+                self._empty_reported = True
+        tags = [s.tag for s in self.config.stations if s.tag is not None]
+        poses = {
+            tag: Pose("world", *TRAY_POSES[i % len(TRAY_POSES)], 0.0)
+            for i, tag in enumerate(tags)
+        }
+        return Survey(poses, Pose("world", 0.0, 0.0, 0.0), list(self._left))
+
+    def holding_block(self) -> bool:
+        if not self._left or self.rng.random() < MISS_CHANCE:
+            return False
+        self._held = self._left.pop(0)
+        return True
+
+    def identify(self) -> str | None:
+        return self._held.brick if self._held else None
+
+    def inspect(self, brick: str | None) -> DefectResult:
+        draw = self.rng.random()
+        if draw < GOOD_SHARE:
+            score = self.rng.uniform(*GOOD_SCORES)
+        elif draw < GOOD_SHARE + BAD_SHARE:
+            score = self.rng.uniform(*BAD_SCORES)
+        else:
+            score = THRESHOLD + self.rng.uniform(
+                -UNSURE_HALF_WIDTH, UNSURE_HALF_WIDTH
+            )
+        bad = score >= THRESHOLD
+        return DefectResult(
+            BAD if bad else GOOD,
+            score,
+            THRESHOLD,
+            brick=brick,
+            defect_type=self.rng.choice(DEFECT_TYPES) if bad else None,
+            model="patchcore",
+            device="NPU",
+            precision="FP16",
+            latency_ms=self.rng.uniform(*DETECT_MS),
+        )
+
+    def emergency_stop(self) -> None:
+        self.stops += 1
+
+
+@dataclass
+class FlakySkill:
+    """A skill that takes ``ticks`` polls and fails with ``fail_chance``."""
+
+    name: str
+    strategy: Strategy
+    device: str
+    ticks: int
+    fail_chance: float = 0.0
+    reason: FailReason = FailReason.NO_GRASP
+    rng: random.Random = field(default_factory=random.Random)
+    _left: int = 0
+    _outcome: SkillStatus = DONE
+    _running: bool = False
+
+    def start(self, ctx: CycleContext) -> None:
+        self._left = self.ticks
+        self._running = True
+        fails = self.rng.random() < self.fail_chance
+        self._outcome = failed(self.reason) if fails else DONE
+
+    def poll(self) -> SkillStatus:
+        if not self._running:
+            return failed(FailReason.CANCELLED)
+        if self._left > 0:
+            self._left -= 1
+            return RUNNING
+        self._running = False
+        return self._outcome
+
+    def cancel(self) -> None:
+        self._running = False
+
+
+def fake_skills(
+    rng: random.Random,
+) -> dict[Step, tuple[FlakySkill | None, FlakySkill | None]]:
+    skill = partial(FlakySkill, rng=rng)
+    return {
+        Step.PICK: (
+            skill(
+                "act_pick",
+                Strategy.LEARNED,
+                "GPU",
+                PICK_TICKS,
+                PICK_FAIL_CHANCE,
+                FailReason.NO_GRASP,
+            ),
+            skill("ik_pick", Strategy.IK, "CPU", PICK_IK_TICKS),
+        ),
+        Step.PLACE: (
+            skill(
+                "act_sort",
+                Strategy.LEARNED,
+                "GPU",
+                PLACE_TICKS,
+                PLACE_FAIL_CHANCE,
+                FailReason.DIVERGING,
+            ),
+            skill("ik_place", Strategy.IK, "CPU", PLACE_IK_TICKS),
+        ),
+        Step.HOME: (None, skill("home", Strategy.TAUGHT, "CPU", HOME_TICKS)),
+    }
+
+
+def _wave(span: tuple[float, float], t: float, phase: float) -> float:
+    low, high = span
+    angle = 2 * math.pi * t / WAVE_PERIOD_S + phase
+    return low + (high - low) * (0.5 + 0.5 * math.sin(angle))
+
+
+@dataclass
+class FakeMetricsSource:
+    """Hardware figures that move; cycle and model figures from the logs
+    the fake run writes to ``folder``."""
+
+    folder: Path
+    clock: Callable[[], float] = time.monotonic
+
+    def read(self) -> Metrics:
+        metrics = MetricsSource(self.folder, with_software=False).read()
+        t = self.clock()
+        metrics.power_w = _wave(POWER_W, t, 0.0)
+        metrics.cpu_pct = _wave(CPU_PCT, t, 1.0)
+        metrics.gpu_pct = _wave(GPU_PCT, t, 2.0)
+        metrics.gpu_freq_mhz = _wave(GPU_FREQ_MHZ, t, 2.0)
+        metrics.npu_pct = _wave(NPU_PCT, t, 3.0)
+        metrics.mem_used_gb = _wave(MEM_GB, t, 4.0)
+        cpu_temp = _wave(CPU_TEMP_C, t, 5.0)
+        metrics.temps_c = {"cpu_package": cpu_temp, "max": cpu_temp}
+        if metrics.cycle_p50_s is not None:
+            metrics.energy_per_block_j = metrics.power_w * metrics.cycle_p50_s
+        metrics.models = list(FAKE_MODELS) + metrics.models
+        metrics.software = dict(FAKE_SOFTWARE)
+        return metrics
+
+
+def fake_devices() -> list[DeviceHealth]:
+    return [
+        DeviceHealth("arm", Health.OK, "fake"),
+        DeviceHealth("studio", Health.OK, "fake"),
+    ]
+
+
+def build_fake(
+    config: CellConfig, folder: Path, seed: int | None = None
+) -> tuple[Orchestrator, FakeCell, FakeMetricsSource]:
+    """An orchestrator on a fake cell that logs to ``folder``."""
+    rng = random.Random(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    cell = FakeCell(config, rng=rng)
+    orchestrator = Orchestrator(
+        config,
+        cell,
+        fake_skills(rng),
+        on_cycle=partial(log_cycle, out_dir=folder),
+        on_timing=partial(log_timing, out_dir=folder),
+        on_set_device=lambda model, device: device in ("CPU", "GPU", "NPU"),
+    )
+    return orchestrator, cell, FakeMetricsSource(folder)
