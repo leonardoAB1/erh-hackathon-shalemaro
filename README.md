@@ -38,3 +38,5 @@ pixi run test
   cameras, KPIs
 - [documentation/so101-setup.md](documentation/so101-setup.md): arm setup
   and the motor ID fix
+- [documentation/laptop-setup.md](documentation/laptop-setup.md): station
+  laptop setup for remote work over SSH
