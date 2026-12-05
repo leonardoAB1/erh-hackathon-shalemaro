@@ -1,0 +1,456 @@
+"""Classical skills: IK pick, IK place and taught poses.
+
+They are the fallbacks of the learned policies (see ``supervisor``). Each
+one plans joint-space waypoints in ``start`` and steps through them in
+``poll``: the commanded setpoint moves towards the next waypoint at a
+speed limit, so every call returns at once. ``cancel`` holds the arm.
+
+Poses arrive in the ``world`` frame and are moved into the robot base with
+``T_base_world`` (from the hand-eye calibration). Poses already in
+``base`` are used as they are.
+"""
+
+import math
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+import numpy as np
+
+from shalemaro.contracts import BASE, WORLD, FailReason, Pose, Strategy
+from shalemaro.policy.arm import ArmCommander
+from shalemaro.policy.joints import ArmJoints, GripperSettings
+from shalemaro.policy.kinematics import IK_SEEDS, IK_TILT_SEEDS, Kinematics
+from shalemaro.skills import (
+    DONE,
+    RUNNING,
+    CycleContext,
+    SkillState,
+    SkillStatus,
+    failed,
+)
+
+GRIPPER = "gripper.pos"
+DEVICE = "CPU"
+UP = np.array([0.0, 0.0, 1.0])
+
+JOINT_SPEED = 30.0
+"""Robot units per second for body joints (normalized: about 30 deg/s)."""
+GRIPPER_SPEED = 60.0
+"""Robot units per second for the gripper."""
+MAX_DT_S = 0.2
+"""Longest time step one poll may move the setpoint by, so a late poll
+does not jump."""
+ARRIVE_TOL = 3.0
+"""Robot units: a body joint this close to its waypoint has arrived."""
+ARRIVE_TIMEOUT_S = 2.0
+"""After the setpoint reaches a waypoint, wait at most this long for the
+joints; then go on (the servos may sag under load)."""
+GRIP_SETTLE_S = 0.6
+"""Time for the jaws to open or close."""
+
+APPROACH_HEIGHT_M = 0.06
+"""Pre-grasp height above the grasp point."""
+GRASP_Z_OFFSET_M = 0.0
+"""Grasp point above the block pose's z (the block's centre)."""
+LIFT_HEIGHT_M = 0.08
+"""Lift above the grasp point once the block is held."""
+APPROACH_MAX_TILT_RAD = 0.7
+"""Above the table (pre-grasp, lift, drop) the jaws may lean outwards up
+to this much; the wrist cannot point straight down from high up."""
+GRASP_MAX_TILT_RAD = 0.15
+"""At the grasp itself the jaws stay close to vertical."""
+GRASP_YAW_OFFSET_RAD = math.pi / 2
+"""A block's yaw is its long axis; the jaws close across it."""
+
+DROP_OFFSET_M = (0.0, 0.0, 0.0)
+"""Drop point in the tray's frame (x, y along the tray, z up)."""
+DROP_ABOVE_M = 0.08
+"""Height above the drop point to arrive at and retreat to."""
+DROP_DESCEND_M = 0.03
+"""How far to go down from above before opening."""
+
+
+@dataclass
+class Waypoint:
+    targets: dict[str, float]
+    """Every joint, robot units."""
+    label: str
+    settle_s: float = 0.0
+    """Wait after arrival, for the gripper."""
+    check: Callable[[dict[str, float]], SkillStatus | None] | None = None
+    """Run once settled with the measured joints; a status ends the
+    skill."""
+
+
+class Motion:
+    """Steps through waypoints with a speed limit, one poll at a time."""
+
+    def __init__(
+        self,
+        arm: ArmCommander,
+        clock: Callable[[], float] = time.monotonic,
+        joint_speed: float = JOINT_SPEED,
+        gripper_speed: float = GRIPPER_SPEED,
+    ) -> None:
+        self.arm = arm
+        self.clock = clock
+        self.joint_speed = joint_speed
+        self.gripper_speed = gripper_speed
+        self.waypoints: list[Waypoint] = []
+        self.index = 0
+        self.setpoint: dict[str, float] = {}
+        self.label = ""
+        self._last = 0.0
+        self._reached_at: float | None = None
+        self._settled_at: float | None = None
+
+    def begin(self, start: Mapping[str, float], waypoints: list[Waypoint]):
+        self.waypoints = waypoints
+        self.index = 0
+        self.setpoint = dict(start)
+        self._last = self.clock()
+        self._reached_at = None
+        self._settled_at = None
+        self.label = waypoints[0].label if waypoints else ""
+
+    @property
+    def finished(self) -> bool:
+        return self.index >= len(self.waypoints)
+
+    def poll(self) -> SkillStatus:
+        if self.finished:
+            return DONE
+        now = self.clock()
+        dt = min(max(now - self._last, 0.0), MAX_DT_S)
+        self._last = now
+        wp = self.waypoints[self.index]
+        self.label = wp.label
+        reached = self._advance(wp.targets, dt)
+        self.arm.send_targets(dict(self.setpoint))
+        if not reached:
+            return RUNNING
+        if self._reached_at is None:
+            self._reached_at = now
+        measured = self.arm.read_joints()
+        if measured is None:
+            return RUNNING
+        if self._settled_at is None:
+            arrived = all(
+                abs(measured[j] - wp.targets[j]) <= ARRIVE_TOL
+                for j in wp.targets
+                if j != GRIPPER and j in measured
+            )
+            if not arrived and now - self._reached_at < ARRIVE_TIMEOUT_S:
+                return RUNNING
+            self._settled_at = now
+        if now - self._settled_at < wp.settle_s:
+            return RUNNING
+        if wp.check is not None:
+            status = wp.check(measured)
+            if status is not None:
+                self.index = len(self.waypoints)
+                return status
+        self.index += 1
+        self._reached_at = None
+        self._settled_at = None
+        return DONE if self.finished else RUNNING
+
+    def _advance(self, targets: Mapping[str, float], dt: float) -> bool:
+        """Move the setpoint towards ``targets``; True once it is there."""
+        reached = True
+        for name, goal in targets.items():
+            speed = self.gripper_speed if name == GRIPPER else self.joint_speed
+            current = self.setpoint.get(name, goal)
+            step = speed * dt
+            delta = goal - current
+            if abs(delta) <= step:
+                self.setpoint[name] = goal
+            else:
+                self.setpoint[name] = current + math.copysign(step, delta)
+                reached = False
+        return reached
+
+
+def to_base(pose: Pose, T_base_world: np.ndarray | None) -> Pose | None:
+    """A pose in the robot base frame, or None if it cannot be moved."""
+    if pose.frame == BASE:
+        return pose
+    if pose.frame != WORLD or T_base_world is None:
+        return None
+    p = T_base_world @ np.array([pose.x, pose.y, pose.z, 1.0])
+    yaw = pose.yaw + math.atan2(T_base_world[1, 0], T_base_world[0, 0])
+    return Pose(BASE, float(p[0]), float(p[1]), float(p[2]), yaw)
+
+
+class _WaypointSkill:
+    """Shared start, poll and cancel over a ``Motion``."""
+
+    name = ""
+    strategy = Strategy.IK
+    device = DEVICE
+
+    def __init__(
+        self,
+        arm: ArmCommander,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.arm = arm
+        self.motion = Motion(arm, clock)
+        self._status: SkillStatus | None = None
+        self._running = False
+
+    @property
+    def phase(self) -> str:
+        """The waypoint it is heading for, for the HMI."""
+        return self.motion.label
+
+    def start(self, ctx: CycleContext) -> None:
+        self._status = None
+        self._running = False
+        joints = self.arm.read_joints()
+        if joints is None:
+            self._status = failed(FailReason.ERROR, "no joint reading")
+            return
+        try:
+            plan = self.plan(ctx, joints)
+        except PlanError as err:
+            self._status = failed(err.reason, str(err))
+            return
+        self.motion.begin(joints, plan)
+        self._running = True
+
+    def plan(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        raise NotImplementedError
+
+    def poll(self) -> SkillStatus:
+        if self._status is not None:
+            return self._status
+        if not self._running:
+            return failed(FailReason.CANCELLED)
+        status = self.motion.poll()
+        if status.state is not SkillState.RUNNING:
+            self._running = False
+            self._status = status
+        return status
+
+    def cancel(self) -> None:
+        """Hold the arm where it is. Safe at any time."""
+        self.arm.hold()
+        if self._running:
+            self._status = failed(FailReason.CANCELLED)
+        self._running = False
+
+
+class PlanError(Exception):
+    def __init__(self, reason: FailReason, detail: str) -> None:
+        super().__init__(detail)
+        self.reason = reason
+
+
+class _IkSkill(_WaypointSkill):
+    kinematics: Kinematics
+
+    def _solve(
+        self,
+        label: str,
+        point: np.ndarray,
+        yaw: float,
+        seed: np.ndarray,
+        max_tilt: float,
+        seeds: int = IK_TILT_SEEDS,
+    ) -> np.ndarray:
+        sol = self.kinematics.solve_top_down(point, yaw, seed, max_tilt, seeds)
+        if sol is None:
+            raise PlanError(FailReason.OUT_OF_REACH, f"{label} unreachable")
+        return sol.q
+
+
+class IkPickSkill(_IkSkill):
+    """Pick a block by IK and present it at the taught inspect pose.
+
+    Pre-grasp above the block, open, descend, close, check the grasp,
+    lift, then the inspect pose with the jaws kept closed.
+    """
+
+    name = "ik_pick"
+    strategy = Strategy.IK
+
+    def __init__(
+        self,
+        arm: ArmCommander,
+        kinematics: Kinematics,
+        joints: ArmJoints,
+        inspect: Mapping[str, float],
+        T_base_world: np.ndarray | None = None,
+        gripper: GripperSettings | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(arm, clock)
+        self.kinematics = kinematics
+        self.joints = joints
+        self.inspect = dict(inspect)
+        self.T_base_world = T_base_world
+        self.gripper = gripper or GripperSettings()
+
+    def plan(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        target = ctx.target or (ctx.block.pose if ctx.block else None)
+        if target is None:
+            raise PlanError(FailReason.ERROR, "no block pose")
+        pose = to_base(target, self.T_base_world)
+        if pose is None:
+            raise PlanError(
+                FailReason.ERROR, f"cannot move {target.frame} to base"
+            )
+        yaw = pose.yaw + GRASP_YAW_OFFSET_RAD
+        grasp = np.array([pose.x, pose.y, pose.z + GRASP_Z_OFFSET_M])
+        # The grasp first, straight down; the waypoints above start from it.
+        down_q = self._solve(
+            "grasp",
+            grasp,
+            yaw,
+            self.joints.to_radians(joints),
+            GRASP_MAX_TILT_RAD,
+            IK_SEEDS,
+        )
+        pre_q = self._solve(
+            "pre_grasp",
+            grasp + UP * APPROACH_HEIGHT_M,
+            yaw,
+            down_q,
+            APPROACH_MAX_TILT_RAD,
+        )
+        lift_q = self._solve(
+            "lift",
+            grasp + UP * LIFT_HEIGHT_M,
+            yaw,
+            down_q,
+            APPROACH_MAX_TILT_RAD,
+        )
+        pre, down, lift = (
+            self.joints.to_robot(q) for q in (pre_q, down_q, lift_q)
+        )
+        g = self.gripper
+        closed = {GRIPPER: g.close}
+        inspect = {**self.inspect, **closed}
+        return [
+            Waypoint({**pre, GRIPPER: joints[GRIPPER]}, "pre_grasp"),
+            Waypoint({**pre, GRIPPER: g.open}, "open", GRIP_SETTLE_S),
+            Waypoint({**down, GRIPPER: g.open}, "descend"),
+            Waypoint({**down, **closed}, "close", GRIP_SETTLE_S, self._held),
+            Waypoint({**lift, **closed}, "lift", 0.0, self._held),
+            Waypoint(inspect, "inspect", 0.0, self._still_held),
+        ]
+
+    def _held(self, measured: dict[str, float]) -> SkillStatus | None:
+        if measured[GRIPPER] < self.gripper.empty:
+            return failed(FailReason.NO_GRASP, "gripper closed empty")
+        return None
+
+    def _still_held(self, measured: dict[str, float]) -> SkillStatus | None:
+        if measured[GRIPPER] < self.gripper.empty:
+            return failed(FailReason.BLOCK_LOST, "block dropped")
+        return None
+
+
+class IkPlaceSkill(_IkSkill):
+    """Drop the held block on the target tray.
+
+    Above the drop point (the tray pose plus ``drop_offset``), down a
+    little, open, back up.
+    """
+
+    name = "ik_place"
+    strategy = Strategy.IK
+
+    def __init__(
+        self,
+        arm: ArmCommander,
+        kinematics: Kinematics,
+        joints: ArmJoints,
+        T_base_world: np.ndarray | None = None,
+        gripper: GripperSettings | None = None,
+        drop_offset: tuple[float, float, float] = DROP_OFFSET_M,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(arm, clock)
+        self.kinematics = kinematics
+        self.joints = joints
+        self.T_base_world = T_base_world
+        self.gripper = gripper or GripperSettings()
+        self.drop_offset = drop_offset
+
+    def plan(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        target = ctx.target or (ctx.station.pose if ctx.station else None)
+        if target is None:
+            raise PlanError(FailReason.ERROR, "no tray pose")
+        pose = to_base(target, self.T_base_world)
+        if pose is None:
+            raise PlanError(
+                FailReason.ERROR, f"cannot move {target.frame} to base"
+            )
+        dx, dy, dz = self.drop_offset
+        c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+        drop = np.array(
+            [pose.x + c * dx - s * dy, pose.y + s * dx + c * dy, pose.z + dz]
+        )
+        lower_q = self._solve(
+            "lower",
+            drop + UP * (DROP_ABOVE_M - DROP_DESCEND_M),
+            pose.yaw,
+            self.joints.to_radians(joints),
+            APPROACH_MAX_TILT_RAD,
+            IK_SEEDS,
+        )
+        above_q = self._solve(
+            "above",
+            drop + UP * DROP_ABOVE_M,
+            pose.yaw,
+            lower_q,
+            APPROACH_MAX_TILT_RAD,
+        )
+        above, lower = (self.joints.to_robot(q) for q in (above_q, lower_q))
+        g = self.gripper
+        closed = {GRIPPER: g.close}
+        opened = {GRIPPER: g.open}
+        return [
+            Waypoint({**above, **closed}, "above"),
+            Waypoint({**lower, **closed}, "lower"),
+            Waypoint({**lower, **opened}, "release", GRIP_SETTLE_S),
+            Waypoint({**above, **opened}, "retreat"),
+        ]
+
+
+class TaughtPoseSkill(_WaypointSkill):
+    """Go to a taught joint pose (home, inspect).
+
+    ``gripper`` overrides the taught gripper value, for example to keep a
+    held block closed in the jaws.
+    """
+
+    strategy = Strategy.TAUGHT
+
+    def __init__(
+        self,
+        name: str,
+        joints: Mapping[str, float],
+        arm: ArmCommander,
+        gripper: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(arm, clock)
+        self.name = f"taught_{name}"
+        self.pose = dict(joints)
+        if gripper is not None:
+            self.pose[GRIPPER] = gripper
+
+    def plan(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        return [Waypoint(dict(self.pose), self.name)]
