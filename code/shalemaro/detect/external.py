@@ -123,9 +123,17 @@ FRAME_STRIDE = 7
 """Every 7th frame (about 4 per second at 30 fps), as Quad Core sampled."""
 MAX_DEG_PER_FRAME = 1.5
 """Skip frames where any joint moves faster: motion blur."""
-SHEET_COLUMNS = 8
-SHEET_MAX_TILES = 48
-SHEET_TILE_PX = 112
+SHEET_COLUMNS = 4
+SHEET_MAX_TILES = 16
+SHEET_TILE_PX = 200
+"""Review sheets: 16 tiles sampled evenly over the cycle, big enough for a
+person or a small vision model to judge size and spot a mark."""
+CAPTION_PX = 22
+CAPTION_SCALE = 0.5
+CAPTION_X, CAPTION_Y = 4, 16
+CAPTION_CHARS = 24
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
 JPEG_QUALITY = 90
 IMAGE_SUFFIX = ".png"
 RANGE_SEPARATOR = "-"
@@ -308,14 +316,36 @@ def crop_dir(root: Path, camera: str, brick: str, split: str) -> Path:
     return root / camera_folder(camera) / folder_from_brick(brick) / split
 
 
-def contact_sheet(crops: Sequence[np.ndarray], path: Path) -> Path | None:
-    """A grid of up to SHEET_MAX_TILES crops, for a person to review."""
+def sample_evenly(count: int, most: int = SHEET_MAX_TILES) -> list[int]:
+    if count <= 0:
+        return []
+    picks = np.linspace(0, count - 1, min(most, count)).round()
+    return sorted({int(i) for i in picks})
+
+
+def contact_sheet(
+    crops: Sequence[np.ndarray],
+    path: Path,
+    captions: Sequence[str] | None = None,
+) -> Path | None:
+    """Up to SHEET_MAX_TILES crops, sampled evenly, captioned, in a grid."""
     import cv2
 
-    tiles = [
-        cv2.resize(c, (SHEET_TILE_PX, SHEET_TILE_PX))
-        for c in list(crops)[:SHEET_MAX_TILES]
-    ]
+    tiles = []
+    for i in sample_evenly(len(crops)):
+        tile = cv2.resize(crops[i], (SHEET_TILE_PX, SHEET_TILE_PX))
+        if captions is not None:
+            cv2.rectangle(tile, (0, 0), (SHEET_TILE_PX, CAPTION_PX), BLACK, -1)
+            cv2.putText(
+                tile,
+                captions[i],
+                (CAPTION_X, CAPTION_Y),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                CAPTION_SCALE,
+                WHITE,
+                1,
+            )
+        tiles.append(tile)
     if not tiles:
         return None
     blank = np.full_like(tiles[0], CROP_BACKGROUND)
@@ -355,6 +385,7 @@ class Importer:
         self.kept_rows: list[dict] = []
         self.votes: dict[int, Counter] = defaultdict(Counter)
         self.sheets: dict[tuple[int, str], list[np.ndarray]] = defaultdict(list)
+        self.captions: dict[tuple[int, str], list[str]] = defaultdict(list)
         self.counts: Counter = Counter()
         self._clear_previous()
 
@@ -392,6 +423,7 @@ class Importer:
             brick = guess_brick(crop, camera)
             self.votes[cycle][brick] += 1
             self.sheets[(cycle, camera)].append(crop)
+            self.captions[(cycle, camera)].append(name[-CAPTION_CHARS:])
             split = f"{REVIEW_DIR}/{self.importer}/cycle_{cycle:03d}"
             folder = self.root / split / camera_folder(camera)
             self._write(crop, folder, name, origin, cycle, camera, brick, split)
@@ -449,6 +481,7 @@ class Importer:
                 crops,
                 self.review_root
                 / f"cycle_{cycle:03d}_{camera}{CONTACT_SHEET_SUFFIX}",
+                self.captions[(cycle, camera)],
             )
         proposed = self.root / PROPOSED_FILE
         old = json.loads(proposed.read_text()) if proposed.exists() else {}

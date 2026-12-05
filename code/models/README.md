@@ -51,6 +51,17 @@ PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.external \
     quadcore-episodes --src <so101_pick_and_show> --data ~/shalemaro-data
 ```
 
+The review sheets (16 captioned crops per cycle) are sized so a small
+vision model can do the labelling: give it a reference sheet with a few of
+our `train/good` crops per brick, ask for brick (or null) and defect per
+cycle as JSON, then check every null-versus-brick call it is unsure of and
+every defect by eye before writing `labels.json`. On the first Quad Core
+run (2026-12-05) Haiku got colour and defects right but took their deep
+blue 2x4 for our cyan `baby_blue_long` and their cream 2x4 for
+`yellow_short`; a reviewed copy of the labels is kept with the data.
+Result: `red_short` (two cycles with a black mark, 135 defect crops) and
+`blue_short` match our kit; their other bricks do not.
+
 Score our models on their real defects. `--source` is required for any
 dataset other than ours, so its scores get their own keys in the card:
 

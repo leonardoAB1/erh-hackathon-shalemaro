@@ -147,6 +147,15 @@ def test_quadcore_split() -> None:
     assert quadcore_split("other") is None
 
 
+def test_sample_evenly() -> None:
+    from shalemaro.detect.external import sample_evenly
+
+    assert sample_evenly(0) == []
+    assert sample_evenly(3) == [0, 1, 2]
+    picks = sample_evenly(100)
+    assert len(picks) == 16 and picks[0] == 0 and picks[-1] == 99
+
+
 def test_still_frames_skips_fast_motion() -> None:
     joints = np.zeros((30, 6))
     joints[14:, 0] = np.arange(16) * 5.0  # fast from frame 14 on
@@ -313,7 +322,10 @@ def test_contact_sheet(tmp_path: Path) -> None:
     pytest.importorskip("cv2")
     from shalemaro.detect.external import contact_sheet
 
-    crops = [np.full((CROP, CROP, 3), i * 20, np.uint8) for i in range(10)]
-    path = contact_sheet(crops, tmp_path / "sheet.jpg")
+    cv2 = pytest.importorskip("cv2")
+    crops = [np.full((CROP, CROP, 3), i, np.uint8) for i in range(40)]
+    captions = [f"f{i}" for i in range(40)]
+    path = contact_sheet(crops, tmp_path / "sheet.jpg", captions)
     assert path is not None and path.exists()
+    assert cv2.imread(str(path)).shape == (800, 800, 3)
     assert contact_sheet([], tmp_path / "none.jpg") is None
