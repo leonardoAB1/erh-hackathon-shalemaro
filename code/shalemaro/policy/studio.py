@@ -216,12 +216,14 @@ class WebsocketTransport:
     ``open`` so tests and CI do not need it.
 
     Messages sent before the socket is open wait in a queue and go out in
-    order once it is; ``None`` in the queue closes the socket.
+    order once it is. ``close`` does not queue: it closes the socket at once.
     """
 
     def __init__(self) -> None:
         self._loop: Any = None
         self._queue: Any = None
+        self._socket: Any = None
+        self._closing = False
         self._thread: threading.Thread | None = None
 
     def open(
@@ -238,14 +240,16 @@ class WebsocketTransport:
         self._queue = asyncio.Queue()
 
         async def send_all(socket: Any) -> None:
-            while (text := await self._queue.get()) is not None:
-                await socket.send(text)
-            await socket.close()
+            while True:
+                await socket.send(await self._queue.get())
 
         async def run() -> None:
             reason = "closed"
             try:
                 async with websockets.connect(url, max_size=None) as socket:
+                    self._socket = socket
+                    if self._closing:
+                        await socket.close()
                     sender = asyncio.create_task(send_all(socket))
                     try:
                         async for message in socket:
@@ -280,13 +284,28 @@ class WebsocketTransport:
         self._put(text)
 
     def close(self) -> None:
+        import asyncio
+
+        self._closing = True
+        loop = self._loop
+        if loop is None:
+            return
+
+        def close_now() -> None:
+            if self._socket is not None:
+                asyncio.ensure_future(self._socket.close())
+
         try:
-            self._put(None)
-        except ConnectionError:
+            loop.call_soon_threadsafe(close_now)
+        except RuntimeError:  # the loop has ended: already closed
             pass
 
 
 # --- session ----------------------------------------------------------------
+
+
+class BusyError(RuntimeError):
+    """A load was asked for while a control drives the arm."""
 
 
 @dataclass
@@ -365,6 +384,8 @@ class StudioSession:
         self.observation: Observation | None = None
         self.closed_reason: str | None = None
         self.bad_messages = 0
+        self._commanded: dict[str, Any] | None = None
+        self._holding: Pending | None = None
 
     # -- connection
 
@@ -388,10 +409,27 @@ class StudioSession:
         return self.state is not None and self.closed_reason is None
 
     def close(self) -> None:
-        """End the session: Studio stops the control and unloads
-        everything. The SO-101 follower keeps its torque on and holds."""
+        """End the session at once, whatever commands are queued: Studio
+        stops the control and unloads everything, and the SO-101 follower
+        keeps its torque on and holds where it is."""
         if self._transport is not None:
             self._transport.close()
+
+    def driving(self) -> bool:
+        """Whether a control drives the arm, or was asked to."""
+        if self._commanded is not None:
+            return True
+        holding = self._holding
+        if holding is not None and not holding.done:
+            return False  # held by us; Studio's state has not caught up
+        return self.control() is not None
+
+    def _require_idle(self, command: str) -> None:
+        if self.driving():
+            raise BusyError(
+                f"{command} only while the arm is held: Studio runs one "
+                "command at a time, and a load would delay every stop"
+            )
 
     # -- commands
 
@@ -410,7 +448,9 @@ class StudioSession:
         self, environment: dict[str, Any], unload_incompatible: bool = False
     ) -> Pending:
         """``environment`` is an ``EnvironmentDraft``; see
-        ``environment_draft`` to make one from a saved environment."""
+        ``environment_draft`` to make one from a saved environment. Only
+        while idle (raises ``BusyError`` while a control drives the arm)."""
+        self._require_idle("load_environment")
         return self.send(
             "load_environment",
             environment=environment,
@@ -418,6 +458,7 @@ class StudioSession:
         )
 
     def unload_environment(self) -> Pending:
+        self._require_idle("unload_environment")
         return self.send("unload_environment")
 
     def load_model(
@@ -428,7 +469,10 @@ class StudioSession:
         variant: str = "original",
     ) -> Pending:
         """Load one of a model's exports on ``device`` (CPU, GPU, NPU or
-        auto). Takes seconds: do it before the run, not per attempt."""
+        auto). Takes seconds and holds Studio's session meanwhile, so only
+        while idle, before the run: raises ``BusyError`` while a control
+        drives the arm."""
+        self._require_idle("load_model")
         return self.send(
             "load_model",
             model_id=model_id,
@@ -439,7 +483,10 @@ class StudioSession:
 
     def set_control(self, control: dict[str, Any] | None) -> Pending:
         """Switch what drives the follower; ``None`` holds it where it is."""
-        return self.send("set_control", control=control)
+        pending = self.send("set_control", control=control)
+        self._commanded = control
+        self._holding = pending if control is None else None
+        return pending
 
     def hold(self) -> Pending:
         return self.set_control(None)
@@ -449,8 +496,13 @@ class StudioSession:
         return self.send("set_targets", targets=targets)
 
     def release_torque(self) -> Pending:
-        """Torque off on the follower (patched Studio only). The arm falls
-        under gravity. Reload the environment to power it again."""
+        """Torque off on the follower (patched Studio only).
+
+        Not part of the emergency stop, and only on an explicit request: a
+        limp SO-101 falls under gravity onto the table, with whatever it
+        holds. Park the arm low or keep a hand under it first. It stays
+        limp until the environment is loaded again.
+        """
         return self.send(COMMAND_RELEASE_TORQUE)
 
     # -- what Studio reported
@@ -538,28 +590,24 @@ class StudioSession:
             )
 
 
-def emergency_stop(session: StudioSession) -> list[Pending]:
-    """Hold, then torque off, as fast as Studio allows. Never blocks.
+def emergency_stop(session: StudioSession) -> None:
+    """Stop the arm now: close the session socket. Never blocks or waits.
 
-    Both commands go out at once; Studio runs them in order. ``set_control
-    null`` joins the running control's thread and writes the measured joints
-    as the action, so the robot worker (100 Hz) stops the arm where it is.
-    ``release_torque`` (patched Studio) then disables torque on every servo
-    and the worker stops sending actions: the arm goes limp and falls.
+    Closing does not queue behind commands already sent. Studio tears the
+    session down: it stops the running control and disconnects the
+    follower, whose SO-101 driver holds the measured position with torque
+    on. The arm stops where it is and stays up.
 
-    Studio serves one command at a time, so a long command already running
-    (``load_model``, ``load_environment``) delays both. If the hold has not
-    been acked in time, ``session.close()`` ends the session: Studio stops
-    the control and disconnects the follower, which then holds its position
-    with torque on.
+    Torque is deliberately left on: a limp SO-101 falls onto the table.
+    ``StudioSession.release_torque`` is a separate, explicit step on a live
+    session.
+
+    Studio's teardown waits for a session command already running, so a
+    ``load_model`` or ``load_environment`` in progress delays it; that is
+    why loads are refused while a control drives the arm. The arm's power
+    switch is the last resort.
     """
-    sent = []
-    for command in (session.hold, session.release_torque):
-        try:
-            sent.append(command())
-        except ConnectionError:
-            break
-    return sent
+    session.close()
 
 
 # --- REST: projects, environments, models -----------------------------------
