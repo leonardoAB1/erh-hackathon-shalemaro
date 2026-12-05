@@ -11,7 +11,7 @@ Station laptop, once, at the laptop:
 git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
 cd erh-hackathon-shalemaro
 bash scripts/setup_station.sh
-sudo systemctl restart systemd-logind   # then log out and in
+# log out and in again (device access)
 sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
 uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup
 bash scripts/studio.sh                  # Studio UI on localhost:3000
@@ -43,7 +43,10 @@ bash scripts/setup_station.sh
 
 The script installs, and skips what is already there:
 
-- SSH server and tmux; no sleep and no suspend on lid close
+- SSH server and tmux
+- never sleeps, locks or blanks: lid close, suspend key and idle are
+  ignored; USB autosuspend (arms and cameras dropping out) and Wi-Fi power
+  saving are off
 - access for your user to the arms, cameras, USB and GPU
 - Tailscale, uv, pixi, Node.js 24
 - Physical AI Studio on the `erh2026` branch in `~/physical-ai-studio`, with
@@ -56,7 +59,7 @@ It ends with a hardware check: arms, cameras, OpenVINO devices.
 
 Then, by hand:
 
-1. `sudo systemctl restart systemd-logind`, log out and in again
+1. Log out and in again, for access to the arms and cameras
 2. Join the team tailnet as the station (see [Team tailnet](#team-tailnet)):
    `sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro`
 3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
