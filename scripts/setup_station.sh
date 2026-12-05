@@ -102,7 +102,8 @@ cat <<MSG
 == Done. Still to do by hand (documentation/setup.md):
   sudo systemctl restart systemd-logind   # lid setting
   log out and in again                    # group access
-  sudo tailscale up                       # join the team tailnet
+  sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro
+                                          # join the team tailnet as the station
   modal setup (as this user, see the guide) and the Hugging Face token
   bash scripts/studio.sh                  # start Physical AI Studio
 MSG
