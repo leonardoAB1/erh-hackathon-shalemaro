@@ -28,7 +28,9 @@ function mockFrame(title: string): string {
 
 type Status = 'connecting' | 'live' | 'error' | 'retry'
 
-function Stream({ cam, title, mock, now }: {
+function Stream({ cam, title, mock, now, fit = 'cover' }: {
+  /** Cover fills the card; contain shows the whole frame, when enlarged. */
+  fit?: 'cover' | 'contain'
   cam: string
   title: string
   mock: boolean
@@ -60,7 +62,9 @@ function Stream({ cam, title, mock, now }: {
       <img src={src} alt={`${title} camera`}
         onLoad={() => setStatus('live')}
         onError={() => setStatus('error')}
-        className={cn('size-full object-contain', broken && 'invisible')} />
+        className={cn('size-full',
+          fit === 'cover' ? 'object-cover' : 'object-contain',
+          broken && 'invisible')} />
       <span className="absolute top-1.5 left-2 font-mono text-xs text-white">
         {clock(new Date(now))}
       </span>
@@ -145,7 +149,8 @@ export function Cameras({ hmi, focus, setFocus }: {
               </Dialog.Close>
             </header>
             {big && (
-              <Stream cam={big} title={big} mock={hmi.mock} now={hmi.now} />
+              <Stream cam={big} title={big} mock={hmi.mock} now={hmi.now}
+                fit="contain" />
             )}
           </Dialog.Content>
         </Dialog.Portal>

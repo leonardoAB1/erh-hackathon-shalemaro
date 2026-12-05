@@ -1,6 +1,7 @@
 // The cell as one deck: a single grid of flat tiles, sized roughly like
-// the real stations and laid out like the cell. The arm strip on top, the
-// pick area, gripper and inspect in the middle, the trays in front. Each
+// the real stations and laid out like the cell: pick area, gripper and
+// inspect, then the trays in front, and Home under all of them as a full
+// width strip, the base the arm leaves from to reach any station. Each
 // tile shows a live schematic of what it holds; the active tile is
 // framed, a tile with an alert turns amber. No lines, no moving token.
 import * as Popover from '@radix-ui/react-popover'
@@ -32,7 +33,7 @@ const TRAY_ORDER: Record<string, number> = {
 const PICK_SHARE = 2
 const GRIPPER_SHARE = 1
 const INSPECT_SHARE = 1
-/** Row heights, in shares: the arm strip, the middle row, the trays. */
+/** Row heights, in shares: the stations, the trays, the Home strip. */
 const ARM_ROW = 0.65
 const MIDDLE_ROW = 1.25
 const TRAY_ROW = 1
@@ -54,12 +55,12 @@ function layout(middle: Station[], trays: Station[], arm?: Station) {
   const row = (cells: [string, number][]) => cells
     .flatMap(([name, n]) => Array<string>(n).fill(name)).join(' ')
   const areas = [
-    arm ? row([['arm', cols]]) : null,
     row(middle.map((_, i) => [`m${i}`, (shares[i] ?? 1) * (cols / width)])),
     trays.length ? row(trays.map((_, i) => [`t${i}`, cols / per])) : null,
+    arm ? row([['arm', cols]]) : null,
   ].filter(Boolean).map((r) => `"${r}"`).join(' ')
-  const rows = [arm ? ARM_ROW : null, MIDDLE_ROW,
-    trays.length ? TRAY_ROW : null]
+  const rows = [MIDDLE_ROW, trays.length ? TRAY_ROW : null,
+    arm ? ARM_ROW : null]
     .filter((r) => r != null).map((r) => `minmax(0, ${r}fr)`).join(' ')
   return { areas, cols, rows }
 }
@@ -88,7 +89,7 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
   lines: ReactNode[]
   chip?: ReactNode
   selected: boolean
-  /** Picture and state side by side, for the arm strip. */
+  /** Picture and state side by side, for the Home strip. */
   wide?: boolean
   /** More content after the state lines, in a wide tile. */
   extra?: ReactNode
@@ -206,7 +207,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
           lines={[alert ?? word, block?.defect_type ?? '']} />
       default:
         return <DeckTile {...common}
-          picture={<span className="aspect-[8/5] h-full max-w-full">
+          picture={<span className="aspect-square h-full max-w-full">
             <TraySchematic count={station.count}
               bricks={trayBricks[station.id] ?? []} />
           </span>}
@@ -223,7 +224,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
     const away = snapshot.step != null
       && !['home', 'log'].includes(snapshot.step)
     const mode = snapshot.strategy_modes[view?.step ?? 'pick']
-    return <DeckTile station={station} area="arm" title="Arm" wide
+    return <DeckTile station={station} area="arm" title="Home and arm" wide
       tone={tone(station)} selected={openId === station.id}
       picture={<TravelBox snapshot={snapshot} last={armAt.current} />}
       extra={<StepTrack snapshot={snapshot} />}

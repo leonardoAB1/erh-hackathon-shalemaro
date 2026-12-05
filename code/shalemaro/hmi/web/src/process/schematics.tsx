@@ -164,37 +164,41 @@ export function ScoreSchematic({ block }: { block: BlockView | null }) {
   )
 }
 
-const PLATE_W = 160
-const PLATE_H = 100
-const PLATE_PAD = 10
+const PLATE = 100
+const PLATE_R = 48
+/** The squares sit in the square inside the round plate. */
+const PLATE_INNER = 64
 const SQUARE_FILL = 0.78
 const SQUARES_SHOWN = 120
+/** Brick-sized squares even on a nearly empty plate. */
+const MIN_COLS = 5
 
-/** The plate with one square per block placed, in its brick colour where
- * this page saw it, grey before that. */
+/** The round plate with one square per block placed, in its brick colour
+ * where this page saw it, grey before that. */
 export function TraySchematic({ count, bricks }: {
   count: number
   bricks: (string | null)[]
 }) {
   const n = Math.min(count, SQUARES_SHOWN)
-  const inner = { w: PLATE_W - 2 * PLATE_PAD, h: PLATE_H - 2 * PLATE_PAD }
-  const cols = Math.max(1, Math.ceil(Math.sqrt((n * inner.w) / inner.h)))
-  const rows = Math.max(1, Math.ceil(n / cols))
-  const cell = Math.min(inner.w / cols, inner.h / rows)
+  const cols = Math.max(MIN_COLS, Math.ceil(Math.sqrt(n)))
+  const cell = PLATE_INNER / cols
+  const pad = (PLATE - PLATE_INNER) / 2
+  const rows = Math.ceil(n / cols)
+  const top = pad + (PLATE_INNER - rows * cell) / 2
   const known = bricks.slice(-n)
   const offset = n - known.length
   return (
-    <svg viewBox={`0 0 ${PLATE_W} ${PLATE_H}`} className="schematic size-full"
+    <svg viewBox={`0 0 ${PLATE} ${PLATE}`} className="schematic size-full"
       role="img" aria-label={`${count} placed`}>
-      <rect x={1} y={1} width={PLATE_W - 2} height={PLATE_H - 2} rx={6}
+      <circle cx={PLATE / 2} cy={PLATE / 2} r={PLATE_R}
         className="fill-none stroke-draw" strokeWidth={1.5} />
       {Array.from({ length: n }, (_, i) => {
         const brick = i >= offset ? known[i - offset] : null
         const size = cell * SQUARE_FILL
         return (
-          <rect key={i} width={size} height={size} rx={1}
-            x={PLATE_PAD + (i % cols) * cell + (cell - size) / 2}
-            y={PLATE_PAD + Math.floor(i / cols) * cell + (cell - size) / 2}
+          <rect key={i} width={size} height={size} rx={0.5}
+            x={pad + (i % cols) * cell + (cell - size) / 2}
+            y={top + Math.floor(i / cols) * cell + (cell - size) / 2}
             className={brick ? 'stroke-draw' : 'fill-line-strong'}
             fill={brick ? brickColour(brick) : undefined}
             strokeWidth={brick ? 1 : 0} />
@@ -211,8 +215,8 @@ const MARK = 12
 /** Where a station without a surveyed pose sits in the travel box, in
  * world metres. Schematic only: taught poses are not in the snapshot. */
 const FALLBACK_POSE: Record<string, { x: number, y: number }> = {
-  inspect: { x: 0.02, y: -0.24 },
-  home: { x: -0.14, y: 0.1 },
+  inspect: { x: -0.1, y: 0.2 },
+  home: { x: -0.16, y: 0 },
 }
 
 interface Spot {
