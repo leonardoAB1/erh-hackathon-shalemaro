@@ -46,4 +46,4 @@ pixi run test
   station and your own laptop, links to every official guide
 - [Data and backup](documentation/setup.md#data-and-backup): where recordings,
   depth and logs live on the station, and their Hugging Face backup
-  [leonardoAB/shalemaro-data](https://huggingface.co/datasets/leonardoAB/shalemaro-data)
+  [shalemaro-erh/shalemaro-data](https://huggingface.co/datasets/shalemaro-erh/shalemaro-data)

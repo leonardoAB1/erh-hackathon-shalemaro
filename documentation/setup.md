@@ -140,13 +140,15 @@ linked depth uses the dataset's name.
 
 `scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
 is uploaded to the private Hugging Face dataset
-[leonardoAB/shalemaro-data](https://huggingface.co/datasets/leonardoAB/shalemaro-data)
-(the default `<HF user>/shalemaro-data` of the logged-in account; set
-`SHALEMARO_HF_REPO` to use another).
+[shalemaro-erh/shalemaro-data](https://huggingface.co/datasets/shalemaro-erh/shalemaro-data)
+in the team's Hugging Face organization (`SHALEMARO_HF_REPO`, set by
+`scripts/studio.sh`). Team members get read access as members of the
+`shalemaro-erh` organization on Hugging Face.
 Only changed files are uploaded; caches stay out.
 
-Once per station, log in with a Hugging Face **write** token
-([tokens](https://huggingface.co/settings/tokens)):
+Once per station, log in with a fine-grained Hugging Face token
+([tokens](https://huggingface.co/settings/tokens)) with write access to the
+repos of the `shalemaro-erh` organization:
 
 ```
 cd ~/erh-hackathon-shalemaro/code
@@ -156,7 +158,8 @@ pixi run hf auth login
 On a new or reinstalled station, get everything back before starting Studio:
 
 ```
-SHALEMARO_DATA_DIR=~/shalemaro-data pixi run restore
+SHALEMARO_DATA_DIR=~/shalemaro-data SHALEMARO_HF_REPO=shalemaro-erh/shalemaro-data \
+    pixi run restore
 ```
 
 Back up right now, for example before a risky change:
