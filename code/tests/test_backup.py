@@ -60,14 +60,18 @@ def test_journal_export_starts_at_the_cursor(tmp_path: Path) -> None:
 
     def run(cmd: list[str]) -> bytes:
         commands.append(cmd)
-        (tmp_path / "system" / CURSOR_FILE).write_text("cursor")
-        return b"line one\n" if len(commands) == 1 else b""
+        if len(commands) == 1:
+            return b"line one\n-- cursor: s=abc\n"
+        return b""
 
     first = export_journal(tmp_path, run)
     second = export_journal(tmp_path, run)
 
     assert first is not None
     assert gzip.decompress(first.read_bytes()) == b"line one\n"
+    assert (tmp_path / "system" / CURSOR_FILE).read_text() == "s=abc"
     assert any(arg.startswith("--since=") for arg in commands[0])
+    assert not any(arg.startswith("--cursor-file") for arg in commands[0])
+    assert any(arg.startswith("--cursor-file") for arg in commands[1])
     assert not any(arg.startswith("--since=") for arg in commands[1])
     assert second is None
