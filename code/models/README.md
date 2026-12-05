@@ -72,5 +72,18 @@ PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.bench \
     --defect-split test/defect_real --source quadcore
 ```
 
+Train on several sources with `shalemaro.detect.train_mixed`: same
+setup as the ours-only runs, a symlink tree per run under
+`~/shalemaro-data/runs-mixed/` (each image named `<source>__<file>`), and
+external cycles used for training are kept out of that source's test set.
+It scores each test source on its own and appends the scores to
+`runs-mixed/results.csv`:
+
+```
+PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.train_mixed \
+    --data ~/shalemaro-data --camera gripper --brick red_short \
+    --train ours quadcore:11,18 --test ours quadcore
+```
+
 A model trained on ours plus theirs is exported to
 `~/shalemaro-data/models/anomalib-mixed/`, never over the ours-only IR.
