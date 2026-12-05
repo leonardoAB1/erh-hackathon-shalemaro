@@ -5,8 +5,14 @@ import pytest
 
 from shalemaro.bench.monitor import Monitor, discover
 from shalemaro.bench.summary import summarise
-from shalemaro.bench.timing import step
-from shalemaro.bench.trials import BAD, GOOD, Trial, log_trial
+from shalemaro.bench.timing import append_row, step
+from shalemaro.bench.trials import (
+    BAD,
+    GOOD,
+    UNKNOWN_TYPE,
+    Trial,
+    log_trial,
+)
 
 RAPL_MAX_UJ = 1_000_000
 
@@ -69,8 +75,14 @@ def test_monitor_skips_missing_sources(tmp_path: Path) -> None:
 
 def test_summary_computes_block_kpis(tmp_path: Path) -> None:
     start = datetime(2026, 12, 5, 14, 0, tzinfo=UTC)
-    cases = [(GOOD, GOOD), (GOOD, BAD), (BAD, BAD), (BAD, GOOD)]
-    for i, (truth, bowl) in enumerate(cases):
+    cases = [
+        (GOOD, GOOD, "", ""),
+        (GOOD, BAD, "", ""),
+        (BAD, BAD, "crack", "crack"),
+        (BAD, GOOD, "missing_stud", "crack"),
+        (BAD, BAD, "chip", UNKNOWN_TYPE),
+    ]
+    for i, (truth, bowl, true_type, predicted_type) in enumerate(cases):
         t0 = start + timedelta(seconds=10 * i)
         log_trial(
             Trial(
@@ -81,6 +93,8 @@ def test_summary_computes_block_kpis(tmp_path: Path) -> None:
                 grasp_attempts=1,
                 start_utc=t0,
                 end_utc=t0 + timedelta(seconds=8),
+                true_type=true_type,
+                predicted_type=predicted_type,
             ),
             out_dir=tmp_path,
         )
@@ -88,7 +102,7 @@ def test_summary_computes_block_kpis(tmp_path: Path) -> None:
         tmp_path / "monitor-a.csv",
         "time_utc,energy_j_package-0,power_w_package-0,temp_c_cpu\n"
         f"{start.isoformat()},100,,50\n"
-        f"{(start + timedelta(seconds=40)).isoformat()},500,10,70\n",
+        f"{(start + timedelta(seconds=50)).isoformat()},600,10,70\n",
     )
     with step("anomaly", device="NPU", precision="FP16", out_dir=tmp_path):
         pass
@@ -96,7 +110,9 @@ def test_summary_computes_block_kpis(tmp_path: Path) -> None:
     s = summarise(tmp_path, since=None, until=None)
 
     assert s.blocks == len(cases)
-    assert s.escape_rate_pct == pytest.approx(50.0)
+    assert s.escape_rate_pct == pytest.approx(100.0 / 3)
+    assert s.type_accuracy_pct == pytest.approx(100.0 / 3)
+    assert s.defect_pareto == [("crack", 2), (UNKNOWN_TYPE, 1)]
     assert s.overkill_rate_pct == pytest.approx(50.0)
     assert s.cycle_time_s == (8.0, 8.0)
     assert s.energy_per_block_j == pytest.approx(100.0)
@@ -108,3 +124,15 @@ def test_trial_rejects_unknown_labels(tmp_path: Path) -> None:
     now = datetime.now(UTC)
     with pytest.raises(ValueError, match="truth"):
         log_trial(Trial("nominal", "ok", GOOD, GOOD, 1, now, now), tmp_path)
+
+
+def test_append_row_keeps_rows_with_old_columns(tmp_path: Path) -> None:
+    path = tmp_path / "trials.csv"
+    write(path, "a,b\n1,2\n")
+
+    append_row(path, ["a", "b", "c"], {"a": 3, "b": 4, "c": 5})
+
+    assert path.read_text().splitlines() == ["a,b,c", "3,4,5"]
+    renamed = [p for p in tmp_path.glob("trials-*.csv")]
+    assert len(renamed) == 1
+    assert renamed[0].read_text() == "a,b\n1,2\n"

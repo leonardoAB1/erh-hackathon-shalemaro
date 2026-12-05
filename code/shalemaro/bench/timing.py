@@ -19,7 +19,17 @@ MS_PER_S = 1e3
 
 
 def append_row(path: Path, columns: list[str], row: dict) -> None:
-    """Appends one row, writing the header when the file is new."""
+    """Appends one row, writing the header when the file is new.
+
+    A file with other columns, written by an older version, is renamed with
+    a timestamp so old rows stay readable and new rows get a fresh header.
+    """
+    if path.exists():
+        with path.open(newline="") as handle:
+            header = next(csv.reader(handle), [])
+        if header != columns:
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            path.rename(path.with_name(f"{path.stem}-{stamp}{path.suffix}"))
     is_new = not path.exists()
     with path.open("a", newline="\n") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns)
