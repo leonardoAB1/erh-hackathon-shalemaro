@@ -8,17 +8,25 @@ it to the dataset's episodes by order and length, and writes
 - ``depth``: uint16 (frames, height, width), millimetres
 - ``frame_index``: the episode frame each depth frame belongs to
 - ``monotonic_ns``: acquisition time on the station clock
+- ``episode_start_ns``: when the episode started, to tell a re-recorded
+  episode with the same index from one already linked
 
 Runs with Studio's Python, which has pandas, after the session has ended
 (Studio copies episodes into the dataset when the session closes):
 
     PYTHONPATH=code ~/physical-ai-studio/application/backend/.venv/bin/python \\
         -m shalemaro.perception.depth_link
+
+With ``--watch`` it runs on its own (studio.sh starts it): whenever new
+recording events appear and no Studio session is open, it links the new
+episodes. Episodes already linked are skipped.
 """
 
 import argparse
+import asyncio
 import glob
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +37,9 @@ from shalemaro.perception.depth_recorder import EVENTS_FILE, depth_dir
 NS = 1_000_000_000
 # An episode matches a recording when their lengths differ by at most this.
 LENGTH_TOLERANCE_S = 1.0
+WATCH_INTERVAL_S = 20.0
+SESSIONS_WS = "ws://localhost:7860/api/runtime/sessions/ws"
+SESSIONS_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,16 @@ def saved_episodes(events: list[dict]) -> list[SavedEpisode]:
                 )
             start = None
     return saved
+
+
+def is_linked(path: Path, episode: SavedEpisode) -> bool:
+    """Whether path holds this exact recording, not an older one."""
+    if not path.exists():
+        return False
+    with np.load(path) as data:
+        if "episode_start_ns" not in data:
+            return False
+        return int(data["episode_start_ns"]) == episode.start_ns
 
 
 def load_depth(serial_dir: Path, start_ns: int, end_ns: int) -> tuple:
@@ -114,6 +135,12 @@ def link(data_dir: Path) -> None:
             index = first + offset
             if index < 0:
                 continue
+            done = [
+                is_linked(out / f"episode_{index:03d}_{s.name}.npz", episode)
+                for s in serials
+            ]
+            if serials and all(done):
+                continue
             seconds = lengths[index] / episode.fps
             if abs(seconds - episode.seconds) > LENGTH_TOLERANCE_S:
                 print(
@@ -140,14 +167,57 @@ def link(data_dir: Path) -> None:
                     depth=depth,
                     frame_index=frame_index,
                     monotonic_ns=times,
+                    episode_start_ns=np.int64(episode.start_ns),
                 )
                 print(f"{path.relative_to(depth_dir())}: {len(depth)} frames")
 
 
+def is_session_open() -> bool:
+    """Whether Studio has a runtime session open, from its read-only feed.
+
+    Counts as open when Studio cannot be asked, so nothing is linked against
+    a dataset that may still change.
+    """
+    import websockets
+
+    async def ask() -> bool:
+        async with websockets.connect(SESSIONS_WS) as ws:
+            message = await asyncio.wait_for(ws.recv(), SESSIONS_TIMEOUT_S)
+        return bool(json.loads(message)["sessions"])
+
+    try:
+        return asyncio.run(ask())
+    except (OSError, TimeoutError, KeyError, ValueError):
+        return True
+
+
+def watch(data_dir: Path) -> None:
+    events_path = depth_dir() / EVENTS_FILE
+    linked_mtime = None
+    print(f"Watching {events_path}")
+    while True:
+        try:
+            mtime = events_path.stat().st_mtime_ns
+        except FileNotFoundError:
+            mtime = None
+        if (
+            mtime is not None
+            and mtime != linked_mtime
+            and not is_session_open()
+        ):
+            link(data_dir)
+            linked_mtime = mtime
+        time.sleep(WATCH_INTERVAL_S)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
-    link(depth_dir().parent)
+    parser.add_argument("--watch", action="store_true")
+    args = parser.parse_args()
+    if args.watch:
+        watch(depth_dir().parent)
+    else:
+        link(depth_dir().parent)
 
 
 if __name__ == "__main__":

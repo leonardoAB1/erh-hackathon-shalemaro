@@ -174,8 +174,10 @@ the depth recorder saves next to Studio's recordings:
   saves depth only while an episode is being recorded. It takes effect after
   Studio's backend restarts
 
-Link depth to the saved episodes after the recording session has ended
-(Studio copies episodes into the dataset when the session closes):
+`scripts/studio.sh` also starts the link step in the `link` window: after new
+episodes, once no Studio session is open (Studio copies episodes into the
+dataset when a session closes), it links them on its own and skips episodes
+already linked. To run it by hand:
 
 ```
 cd ~/erh-hackathon-shalemaro/code

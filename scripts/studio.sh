@@ -28,4 +28,6 @@ tmux new-window -t "$SESSION" -n backup \
     "cd '$REPO_DIR/code' && SHALEMARO_DATA_DIR='$SHALEMARO_DATA_DIR' \$HOME/.pixi/bin/pixi run backup; bash"
 tmux new-window -t "$SESSION" -n depth \
     "cd '$REPO_DIR/code' && SHALEMARO_DATA_DIR='$SHALEMARO_DATA_DIR' PYTHONPATH=. '$STUDIO_DIR/application/backend/.venv/bin/python' -m shalemaro.perception.depth_recorder $DEPTH_SERIALS; bash"
+tmux new-window -t "$SESSION" -n link \
+    "cd '$REPO_DIR/code' && SHALEMARO_DATA_DIR='$SHALEMARO_DATA_DIR' PYTHONPATH=. '$STUDIO_DIR/application/backend/.venv/bin/python' -m shalemaro.perception.depth_link --watch; bash"
 echo "Started. UI on http://localhost:3000 (forward port 3000 and 7860 over SSH)"
