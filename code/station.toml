@@ -151,3 +151,12 @@ elbow_flex = 30.0
 wrist_flex = 0.0
 wrist_roll = 0.0
 gripper = 0.0
+
+[inspect]           # Identify and Inspect on the inspect camera (detect/)
+# roi = [x, y, width, height]   # pixels in the 640x480 frame; unset = all
+device = "NPU"      # CPU | GPU | NPU, switchable live from the HMI
+precision = "FP16"  # FP32 | FP16 | INT8; falls back to another if missing
+model = "patchcore" # patchcore | anomalydino
+# default_brick = "red_short"   # model for an unknown brick; unset = fault
+min_confidence = 0.5
+isolate = false     # grey background and reframing like the dataset crops
