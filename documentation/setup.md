@@ -168,9 +168,27 @@ the depth recorder saves next to Studio's recordings:
   `monotonic_ns` (the station's monotonic clock, the same clock Studio stamps
   frames with), `wall_ns`, `sequence`
 
-Match depth to an episode by time: Studio's frame timestamps and
-`monotonic_ns` come from the same clock. While the recorder is attached, a
-camera stays open after Studio closes it.
+- `scripts/patch_studio_events.py`, also run by `setup_station.sh`, makes
+  Studio append every episode start, save and discard with the station clock
+  to `~/shalemaro-data/depth/recording_events.jsonl`. With it, the recorder
+  saves depth only while an episode is being recorded. It takes effect after
+  Studio's backend restarts
+
+Link depth to the saved episodes after the recording session has ended
+(Studio copies episodes into the dataset when the session closes):
+
+```
+cd ~/erh-hackathon-shalemaro/code
+SHALEMARO_DATA_DIR=~/shalemaro-data PYTHONPATH=. \
+    ~/physical-ai-studio/application/backend/.venv/bin/python \
+    -m shalemaro.perception.depth_link
+```
+
+It writes `depth/<dataset>/episode_<index>_<serial>.npz` with `depth`,
+`frame_index` (the episode frame each depth frame belongs to) and
+`monotonic_ns`. Episodes are matched by order and checked by length; a
+mismatch is reported and skipped. While the recorder is attached, a camera
+stays open after Studio closes it.
 
 ## Modal setup
 
