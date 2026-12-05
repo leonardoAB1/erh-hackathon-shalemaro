@@ -1,0 +1,153 @@
+# Setup
+
+The station laptop (Ubuntu 26.04) does all compute: cameras, arm, training,
+inference. Everyone works on it over SSH from their own laptop.
+
+## Station laptop, at the laptop, once
+
+```
+git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
+cd erh-hackathon-shalemaro
+bash scripts/setup_station.sh
+```
+
+The script installs, and skips what is already there:
+
+- SSH server and tmux; no sleep and no suspend on lid close
+- access for your user to the arms, cameras, USB and GPU
+- Tailscale, uv, pixi, Node.js 24
+- Physical AI Studio on the `erh2026` branch in `~/physical-ai-studio`, with
+  its backend (`--extra xpu`) and UI dependencies
+- Anomalib with OpenVINO and XPU in its own environment, `~/anomalib-env`, as
+  the organisers ask (its PyTorch must not clash with Studio's)
+- this repo's pixi environment
+
+It ends with a hardware check: arms, cameras, OpenVINO devices.
+
+Then, by hand:
+
+1. `sudo systemctl restart systemd-logind`, log out and in again
+2. `sudo tailscale up` and share the laptop with the team in the Tailscale
+   admin page
+3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
+   [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
+4. Modal (GPU training, USD 100 credit per participant), as the user that runs
+   Studio:
+   `uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup`,
+   then in Studio **Settings > Training Targets > Modal Provider > Deploy and
+   connect**. Running jobs keep billing even with Studio closed
+5. Hugging Face read-only token in Studio **Settings > General > Hugging
+   Face** (needed for SmolVLA and Pi0.5)
+6. Add each team member's public key to `~/.ssh/authorized_keys`
+
+Start Physical AI Studio in the background:
+
+```
+bash scripts/studio.sh
+```
+
+UI on http://localhost:3000, backend on port 7860. `tmux attach -t studio` to
+see the logs, `tmux kill-session -t studio` to stop.
+
+Keep the laptop on the charger.
+
+## Your own laptop
+
+Linux or macOS:
+
+```
+git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
+cd erh-hackathon-shalemaro
+bash scripts/setup_client.sh <station-tailscale-name> <station-user>
+```
+
+It creates an SSH key if you have none and prints it (send it to whoever
+manages the station), and adds a `shalemaro` entry to `~/.ssh/config` with
+agent forwarding and the Studio ports forwarded. Install
+[Tailscale](https://tailscale.com/download) and run `sudo tailscale up`.
+
+Windows: install [Tailscale](https://tailscale.com/download) and VS Code with
+the Remote-SSH extension, and add the same `shalemaro` entry by hand to
+`C:\Users\<you>\.ssh\config`:
+
+```
+Host shalemaro
+    HostName <station-tailscale-name>
+    User <station-user>
+    ForwardAgent yes
+    LocalForward 3000 localhost:3000
+    LocalForward 7860 localhost:7860
+```
+
+Then `ssh shalemaro` and open http://localhost:3000 for Studio. In VS Code,
+connect to host `shalemaro`.
+
+## Working on the station
+
+Each person works in their own worktree (see `AGENTS.md`) and sets their
+author in it, so commits show who made them. Your GitHub key comes along
+through agent forwarding, so pushes are yours:
+
+```
+cd ~/erh-hackathon-shalemaro
+git config extensions.worktreeConfig true
+git worktree add -b feat/N-topic worktrees/feat/N-topic main
+cd worktrees/feat/N-topic
+git config --worktree user.name "Your Name"
+git config --worktree user.email "<id>+<login>@users.noreply.github.com"
+cd code && pixi install
+```
+
+- Run training and anything long inside tmux: `tmux new -s train`, detach
+  with `Ctrl+b d`, back with `tmux attach -t train`
+- Anomalib: `source ~/anomalib-env/bin/activate`
+- Refer to cameras by their `/dev/v4l/by-id/` path, never `/dev/videoN`
+
+| Check | Command | Expect |
+|-------|---------|--------|
+| Arms | `ls /dev/ttyACM*` | two devices |
+| Cameras | `ls /dev/v4l/by-id/` | overhead, external, wrist |
+| Inference devices | `~/anomalib-env/bin/python -c "import openvino as ov; print(ov.Core().available_devices)"` | `CPU`, `GPU`, `NPU` |
+
+Over SSH nobody sees the arm. No policy run or teleoperation without a person
+at the station (see `AGENTS.md`).
+
+## Links
+
+Physical AI Studio (`erh2026` branch):
+
+- [ERH 2026 challenge guide](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/ERH2026.md):
+  the organisers' step-by-step guide
+- [Installation](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/01-installation.md)
+- [Getting started](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/03-getting-started.md):
+  project, robots, cameras
+- [Environment setup](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/04-environment-setup.md)
+- [Recording datasets](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/05-recording-datasets.md)
+- [Training policies](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/06-training-policies.md)
+- [Remote training (Modal)](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/07-remote-training.md)
+- [Deploying model policies](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docs/08-deploying-model-policies.md)
+- [Library and supported policies](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/library/README.md)
+- [Hugging Face integration](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/backend/docs/huggingface_integration.md)
+- [Docker setup](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/application/docker/README.md):
+  alternative to the native install
+
+Detection, runtime, optimisation:
+
+- [Anomalib](https://github.com/open-edge-platform/anomalib),
+  [documentation](https://anomalib.readthedocs.io/en/latest/),
+  [example notebooks](https://github.com/open-edge-platform/anomalib/tree/main/examples/notebooks)
+- [OpenVINO PhysicalAI runtime](https://github.com/openvinotoolkit/physicalai):
+  runs exported Studio policies outside the UI,
+  [run a policy](https://github.com/openvinotoolkit/physicalai/blob/main/docs/getting-started/run-a-policy.md)
+- [Robotics AI Suite](https://github.com/open-edge-platform/robotics-ai-suite)
+- [Open Edge Platform](https://github.com/open-edge-platform)
+- [Intel Edge Pack drivers](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
+
+Arm and training:
+
+- [LeRobot SO-101 guide, Linux](https://huggingface.co/docs/lerobot/so101?example=Linux)
+- [Modal](https://modal.com), [pricing](https://modal.com/pricing)
+
+Remote access:
+
+- [Tailscale download](https://tailscale.com/download)

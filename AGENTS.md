@@ -34,9 +34,12 @@ Every change should move at least one of these, 25 points each:
   plain uv. Run it from `code/`; the manifest is the `[tool.pixi.*]` section of
   `code/pyproject.toml`. Prefer conda-forge (`pixi add <pkg>`); use PyPI (`pixi add --pypi <pkg>`)
   only when a package is not on conda-forge. Commit `code/pixi.lock` with every dependency change
-- **Challenge software:** Intel Physical AI Studio (VLA flows, LeRobot-based recording and
-  training), Anomalib (defect detection), OpenVINO (inference on CPU, GPU, NPU). Use the versions
-  installed on the station laptop; record any version you rely on in the PR
+- **Challenge software:** Intel Physical AI Studio (`erh2026` branch: recording, ACT, SmolVLA
+  and Pi0.5 training, export), Anomalib (defect detection), OpenVINO (inference on CPU, GPU,
+  NPU). `scripts/setup_station.sh` installs them the way the organisers' guide does, with uv
+  outside this repo's pixi environment: Studio in `~/physical-ai-studio`, Anomalib in
+  `~/anomalib-env`. Change that setup only in the script, and record any version you rely on in
+  the PR
 - **Tasks:** `pixi run test`, `pixi run lint`, `pixi run fmt`, `pixi run fmt-check`
 - **Lint and format:** ruff
 - **Tests:** pytest

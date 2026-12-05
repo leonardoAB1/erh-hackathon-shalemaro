@@ -23,6 +23,10 @@ flowchart LR
 
 ## Quick start
 
+Station laptop: `bash scripts/setup_station.sh`. Your own laptop:
+`bash scripts/setup_client.sh <station-host> <station-user>`. Details in
+[documentation/setup.md](documentation/setup.md).
+
 ```
 cd code
 pixi install
@@ -38,5 +42,5 @@ pixi run test
   cameras, KPIs
 - [documentation/so101-setup.md](documentation/so101-setup.md): arm setup
   and the motor ID fix
-- [documentation/laptop-setup.md](documentation/laptop-setup.md): station
-  laptop setup for remote work over SSH
+- [documentation/setup.md](documentation/setup.md): one-command setup of the
+  station and your own laptop, links to every official guide
