@@ -5,6 +5,11 @@ Studio streams aligned depth when a RealSense camera is set to output
 transport as an extra subscriber, takes the depth image of each frame and
 writes it in compressed chunks to ``<data folder>/depth/<serial>/``.
 
+When Studio logs recording events (scripts/patch_studio_events.py), depth is
+saved only while an episode is being recorded; shalemaro.perception.depth_link
+then gives each saved episode its frames. Without the events file, depth is
+saved whenever Studio has the camera open.
+
 Each chunk ``depth-<start>.npz`` holds:
 
 - ``depth``: uint16 array (frames, height, width), millimetres
@@ -21,6 +26,7 @@ Runs with Studio's Python, which has the capture transport:
 
 import argparse
 import ctypes
+import json
 import os
 import threading
 import time
@@ -37,11 +43,36 @@ CHUNK_SECONDS = 60.0
 RETRY_SECONDS = 2.0
 READ_TIMEOUT_S = 2.0
 SERVICE = "physicalai/camera/RealSenseCamera/{serial}/frame"
+EVENTS_FILE = "recording_events.jsonl"
 
 
 def depth_dir() -> Path:
     base = Path(os.environ.get(DATA_DIR_ENV, REPO_ROOT / "data")).expanduser()
     return base / "depth"
+
+
+@dataclass
+class RecordingState:
+    """Whether Studio is recording an episode, from its events file.
+
+    Re-reads the file only when it changed. A missing file means Studio is
+    not patched, and depth is recorded whenever the camera is open.
+    """
+
+    path: Path
+    _mtime_ns: int = -1
+    _recording: bool = True
+
+    def is_recording(self) -> bool:
+        try:
+            mtime_ns = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            return True
+        if mtime_ns != self._mtime_ns:
+            self._mtime_ns = mtime_ns
+            last = self.path.read_text().strip().rsplit("\n", 1)[-1]
+            self._recording = bool(last) and json.loads(last)["is_recording"]
+        return self._recording
 
 
 @dataclass
@@ -125,6 +156,7 @@ def make_subscriber(serial: str):  # noqa: ANN201
 
 def record(serial: str, fps: float, stop: threading.Event) -> None:
     writer = ChunkWriter(depth_dir() / serial)
+    state = RecordingState(depth_dir() / EVENTS_FILE)
     period = 1.0 / fps
     warned_no_depth = False
     last_error = ""
@@ -151,6 +183,9 @@ def record(serial: str, fps: float, stop: threading.Event) -> None:
                 camera.read(timeout=READ_TIMEOUT_S)
                 now = time.monotonic()
                 if now - last < period:
+                    continue
+                if not state.is_recording():
+                    writer.flush()
                     continue
                 if camera.latest_depth is None:
                     if not warned_no_depth:
