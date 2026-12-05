@@ -31,12 +31,18 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
 
 - Status bar: machine, mode, block, alarms, devices (NE 107), STOP.
 - Rail: Process, Performance, Alarms.
-- Process: the stations as one joined group of drawn blocks in process
-  order (pick area, gripper, inspect, the trays stacked, home). The
-  active block is framed in teal and holds the block token, done blocks
-  show a check and the chosen tray lights after Decide. Click a block
-  for its window (pose, tag binding, strategy, last attempts, camera).
-  Under it: block, cycle steps and last events.
+- Process: one deck map of the cell, a grid of flat tiles sized and
+  placed like the real stations. The arm strip on top (a top-view travel
+  box with a dot where the arm works, its state and the cycle steps),
+  then pick area, gripper and inspect, then the trays in front. Each tile
+  draws a live schematic of what it holds: blocks left in the black
+  square, the jaws open or closed on the brick, the score against the
+  limit, one square per block placed on each tray. The active tile is
+  framed in teal; a tile with an alert turns amber. Click a tile for its
+  window (pose, tag binding, strategy, last attempts, camera). Last
+  events under the deck. The snapshot carries no block positions or arm
+  pose, so the marks in the square and the travel box are schematic, and
+  tray squares are coloured only for blocks this page saw placed.
 - Run bar at the bottom: the only place for Pause, Start, One cycle,
   Stop cycle and Reset.
 - Cameras on the right, the active station's camera outlined.
