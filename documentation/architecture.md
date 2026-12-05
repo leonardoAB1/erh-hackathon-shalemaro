@@ -42,6 +42,8 @@ Anomalib trained on good blocks only, with augmentation, on crops of about
 
 ## KPIs
 
+Full list of candidates with reasons: [kpis.md](kpis.md).
+
 - Task success rate on a fixed test set of good and bad blocks, with shifted
   positions and clutter
 - Cycle time per block
