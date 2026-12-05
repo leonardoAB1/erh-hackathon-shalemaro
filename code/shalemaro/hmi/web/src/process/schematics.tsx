@@ -17,7 +17,6 @@ const MOVE_S = 0.35
 
 /** One stud pitch, in drawing units. Bricks are 2 studs wide. */
 const PITCH = 8
-const STUD_R = 0.3
 
 export type BrickKind = 'long' | 'short'
 
@@ -26,9 +25,14 @@ export function brickKind(brick: string | null | undefined): BrickKind {
   return brick?.toLowerCase().includes('long') ? 'long' : 'short'
 }
 
-/** A Lego brick from above: a rounded body with its studs, 2x4 when long
- * and 2x2 when short. Centred on (x, y); `turn` in degrees. An unknown
- * brick is grey. */
+/** Stud radius, and the offsets of its shadow and highlight. */
+const STUD = 2.6
+const STUD_SHADE = { x: 0.5, y: 0.6 }
+const STUD_LIGHT = { off: 0.8, r: 1 }
+
+/** A Lego brick from above, flat with its studs lit from the top left:
+ * 2x4 when long and 2x2 when short. Centred on (x, y); `turn` in degrees.
+ * An unknown brick is grey. */
 export function BrickGlyph({ x, y, brick, kind, scale = 1, turn = 0,
   accent, known = true }: {
   x: number
@@ -47,13 +51,21 @@ export function BrickGlyph({ x, y, brick, kind, scale = 1, turn = 0,
   const fill = known && brick ? brickColour(brick) : 'var(--brick-unknown)'
   return (
     <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${scale})`}>
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={1.6}
-        fill={fill} className={cn('brick', accent && 'sx-accent')} />
-      {Array.from({ length: studs * 2 }, (_, i) => (
-        <circle key={i} r={PITCH * STUD_R} className="stud" fill={fill}
-          cx={-w / 2 + PITCH / 2 + (i % studs) * PITCH}
-          cy={-h / 2 + PITCH / 2 + Math.floor(i / studs) * PITCH} />
-      ))}
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={1.2}
+        fill={fill} className={cn(accent && 'sx-accent')} />
+      {Array.from({ length: studs * 2 }, (_, i) => {
+        const cx = -w / 2 + PITCH / 2 + (i % studs) * PITCH
+        const cy = -h / 2 + PITCH / 2 + Math.floor(i / studs) * PITCH
+        return (
+          <g key={i}>
+            <circle cx={cx + STUD_SHADE.x} cy={cy + STUD_SHADE.y} r={STUD}
+              className="stud-shade" />
+            <circle cx={cx} cy={cy} r={STUD} fill={fill} />
+            <circle cx={cx - STUD_LIGHT.off} cy={cy - STUD_LIGHT.off}
+              r={STUD_LIGHT.r} className="stud-light" />
+          </g>
+        )
+      })}
     </g>
   )
 }
@@ -88,8 +100,13 @@ const SLOTS: { x: number, y: number, turn: number }[] = [
   turn: turn ?? 0,
 }))
 
+/** Crosshair on the brick being picked: ring radius, tick gap, length. */
+const AIM_R = 13
+const AIM_GAP = 10
+const AIM_TICK = 8
+
 /** The black tape square with a brick per block left. The block being
- * picked is outlined in the accent colour. */
+ * picked gets a teal crosshair. */
 export function PickSchematic({ count, picking, brick }: {
   count: number
   picking: boolean
@@ -97,6 +114,7 @@ export function PickSchematic({ count, picking, brick }: {
   brick?: string | null
 }) {
   const shown = SLOTS.slice(0, Math.min(count, SLOTS.length))
+  const aim = shown[shown.length - 1]
   return (
     <svg viewBox="0 0 100 100" className="schematic size-full"
       preserveAspectRatio="xMidYMid meet" role="img"
@@ -108,11 +126,18 @@ export function PickSchematic({ count, picking, brick }: {
         const target = picking && i === shown.length - 1
         return (
           <BrickGlyph key={i} x={slot.x} y={slot.y} turn={slot.turn}
-            scale={0.85} accent={target}
-            brick={target ? brick : null} kind={target ? undefined : 'short'}
-            known={target} />
+            scale={0.85} brick={target ? brick : null}
+            kind={target ? undefined : 'short'} known={target} />
         )
       })}
+      {picking && aim && (
+        <g className="aim">
+          <circle cx={aim.x} cy={aim.y} r={AIM_R} />
+          <path d={[[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx = 0, dy = 0]) =>
+            `M${aim.x + dx * AIM_GAP} ${aim.y + dy * AIM_GAP}`
+            + `l${dx * AIM_TICK} ${dy * AIM_TICK}`).join(' ')} />
+        </g>
+      )}
     </svg>
   )
 }
@@ -120,41 +145,45 @@ export function PickSchematic({ count, picking, brick }: {
 // -------------------------------------------------------------- gripper
 
 /** Jaw angle in degrees: open, and closed on a brick. */
-const JAW_OPEN = 24
+const JAW_OPEN = 26
 const JAW_SHUT = 0
-const PIVOT = { x: 62, y: 66 }
+const PIVOT = { x: 64, y: 30 }
+/** The gripper is taller than wide: a portrait box, so it fills a tall
+ * tile. */
+const GRIPPER_BOX = '16 2 68 96'
 
-/** The SO-101 gripper from above: the wrist body with its servo, a fixed
- * finger on the left and a moving jaw on a pivot on the right. Holding,
- * the jaw closes on the brick between the fingers. */
+/** The SO-101 gripper from the side, as the inspect camera sees it: the
+ * servo housing, a fixed finger hooking in at the tip and a curved jaw
+ * swinging on its pivot. Holding, the jaw closes on the brick. */
 export function GripperSchematic({ holding, brick, active }: {
   holding: boolean
   brick: string | null
   active?: boolean
 }) {
-  const long = brickKind(brick) === 'long'
+  const fill = brick ? brickColour(brick) : 'var(--brick-unknown)'
   return (
-    <svg viewBox="0 0 100 100" className="schematic size-full"
+    <svg viewBox={GRIPPER_BOX} className="schematic size-full"
       preserveAspectRatio="xMidYMid meet" role="img"
       aria-label={holding ? 'Gripper closed on a block' : 'Gripper open'}>
-      {/* wrist body and servo horn */}
-      <rect x={28} y={64} width={44} height={30} rx={4} className="sx-soft" />
-      <circle cx={PIVOT.x} cy={PIVOT.y + 12} r={5} className="sx-line" />
-      {/* fixed finger */}
-      <path d="M32 66 L32 22 Q32 16 38 16 L42 16 L42 66 Z"
+      <rect x={26} y={6} width={48} height={26} rx={4} className="sx-soft" />
+      <circle cx={PIVOT.x} cy={19} r={6} className="sx-line" />
+      <circle cx={PIVOT.x} cy={19} r={1.8} className="sx-full" />
+      <path d="M30 32 L30 84 Q30 90 36 90 L42 90 L42 84 L38 84 L38 32 Z"
         className="sx-full" />
       {holding && (
-        <BrickGlyph x={49} y={long ? 36 : 40} brick={brick} turn={90}
-          scale={0.82} accent={active} />
+        <g className={cn(active && 'sx-accent')}>
+          <rect x={41} y={58} width={18} height={20} rx={1.5} fill={fill} />
+          <rect x={43} y={55} width={5} height={3} fill={fill} />
+          <rect x={52} y={55} width={5} height={3} fill={fill} />
+        </g>
       )}
-      {/* moving jaw */}
       <motion.g initial={false}
         animate={{ rotate: holding ? JAW_SHUT : JAW_OPEN }}
         transition={{ duration: MOVE_S }}
         style={{ transformOrigin: `${PIVOT.x}px ${PIVOT.y}px`,
           transformBox: 'view-box' }}>
-        <path d={`M56 ${PIVOT.y} L56 22 Q56 16 62 16 L66 16 L66 ${PIVOT.y} Z`}
-          className="sx-full" />
+        <path d={'M60 30 Q70 40 66 62 Q62 84 56 90 L50 90 Q58 74 58 60'
+          + ' Q58 44 54 32 Z'} className="sx-full" />
       </motion.g>
       <circle cx={PIVOT.x} cy={PIVOT.y} r={3} className="sx-soft" />
     </svg>
@@ -163,27 +192,33 @@ export function GripperSchematic({ holding, brick, active }: {
 
 // -------------------------------------------------------------- inspect
 
-/** The RealSense from above: a bar with two round lenses, looking at the
- * held brick. The view lines turn accent while it inspects. */
-export function CameraSchematic({ brick, looking }: {
+/** The camera drawing's height: the usual one, and a longer cone for a
+ * portrait tile. */
+const CAM_BOX_H = { wide: 64, tall: 100 }
+
+/** The RealSense from above with its view cone onto the held brick. The
+ * cone turns teal while it looks. `tall` draws a longer cone. */
+export function CameraSchematic({ brick, looking, tall, className }: {
   brick: string | null
   looking: boolean
+  tall?: boolean
+  className?: string
 }) {
+  const h = tall ? CAM_BOX_H.tall : CAM_BOX_H.wide
+  const foot = h - 6
   return (
-    <svg viewBox="0 0 100 64" className="schematic size-full"
+    <svg viewBox={`0 0 100 ${h}`} className={cn('schematic size-full',
+      className)}
       preserveAspectRatio="xMidYMid meet" role="img"
       aria-label={looking ? 'Inspect camera, looking' : 'Inspect camera'}>
-      <rect x={14} y={4} width={72} height={16} rx={8} className="sx-soft" />
-      {[32, 68].map((cx) => (
-        <g key={cx}>
-          <circle cx={cx} cy={12} r={5.5} className="sx-full" />
-          <circle cx={cx} cy={12} r={2} className="lens-glint" />
-        </g>
+      <path d={`M30 16 L14 ${foot} L86 ${foot} L70 16 Z`}
+        className={looking ? 'cone cone-on' : 'cone'} />
+      <rect x={18} y={4} width={64} height={14} rx={7} className="sx-full" />
+      {[34, 66].map((cx) => (
+        <circle key={cx} cx={cx} cy={11} r={3.5} className="lens" />
       ))}
-      <path d="M32 18 L22 50 M68 18 L78 50"
-        className={cn('sx-line', looking && 'sx-accent')}
-        strokeDasharray="3 3" />
-      {brick && <BrickGlyph x={50} y={48} brick={brick} scale={0.9} />}
+      {brick && <BrickGlyph x={50} y={(16 + foot) / 2 + 4} brick={brick}
+        scale={tall ? 1.1 : 0.85} />}
     </svg>
   )
 }
@@ -319,13 +354,21 @@ const FALLBACK_POSE: Record<string, { x: number, y: number }> = {
   inspect: { x: -0.06, y: 0.24 },
   home: { x: -0.12, y: 0.14 },
 }
-const BASE_R = 9
+const BASE_R = 11
 const DOT_R = 5
-const ELBOW_BEND = 0.18
+const JOINT_R = 4
+const ELBOW_BEND = 0.3
+/** Context drawn at each station: the tape square, a plate, the camera. */
+const SQUARE = 26
+const PLATE_DOT_R = 10
+const CAM_W = 16
+const CAM_H = 6
+const LABEL_GAP = 6
 
 export interface Spot {
   id: string
   label: string
+  role: string
   x: number
   y: number
 }
@@ -336,13 +379,60 @@ export function spots(stations: Station[]): Spot[] {
     .flatMap((s) => {
       const pose = s.pose ?? FALLBACK_POSE[s.role]
       if (!pose) return []
-      return [{ id: s.id, label: s.label, x: pose.x, y: pose.y }]
+      return [{ id: s.id, label: s.label, role: s.role, x: pose.x,
+        y: pose.y }]
     })
 }
 
+/** A station's label in the travel box: under its mark, or above it
+ * when the mark sits in the lower half, so it never leaves the box. */
+function SpotLabel({ x, y, half, text }: {
+  x: number
+  y: number
+  half: number
+  text: string
+}) {
+  const below = y < BOX_H / 2
+  return (
+    <text x={x} y={below ? y + half + LABEL_GAP + 3 : y - half - LABEL_GAP + 3}
+      className="spot-label">
+      {text}
+    </text>
+  )
+}
+
+/** What a station looks like from above in the travel box. */
+function SpotMark({ spot, x, y, here }: {
+  spot: Spot
+  x: number
+  y: number
+  here: boolean
+}) {
+  if (spot.role === 'pick_area' || spot.role === 'input_tray') {
+    return <>
+      <rect x={x - SQUARE / 2} y={y - SQUARE / 2} width={SQUARE}
+        height={SQUARE} className="sx-tape" />
+      <SpotLabel x={x} y={y} half={SQUARE / 2} text={spot.label} />
+    </>
+  }
+  if (spot.role === 'inspect') {
+    return <>
+      <rect x={x - CAM_W / 2} y={y - CAM_H / 2} width={CAM_W} height={CAM_H}
+        rx={CAM_H / 2} className={cn('sx-full', here && 'sx-accent')} />
+      <SpotLabel x={x} y={y} half={CAM_H / 2} text={spot.label} />
+    </>
+  }
+  return <>
+    <circle cx={x} cy={y} r={PLATE_DOT_R}
+      className={cn('sx-line', here && 'sx-ink')} />
+    <SpotLabel x={x} y={y} half={PLATE_DOT_R} text={spot.label} />
+  </>
+}
+
 /** The SO-101 from above in a top view of the cell: the base disc at
- * Home, the arm links as a line with an elbow, and the gripper as a dot
- * where it works. World x runs down toward the trays in front; world y
+ * Home, the two links as white capsules with an elbow joint, and the
+ * gripper as a teal dot where it works. The black square and the plates
+ * give the context. World x runs down toward the trays in front; world y
  * runs right to left. Stretched to a fixed box, so distances are
  * schematic. */
 export function ArmView({ all, at }: { all: Spot[], at: string | null }) {
@@ -371,19 +461,18 @@ export function ArmView({ all, at }: { all: Spot[], at: string | null }) {
       <rect x={0.5} y={0.5} width={BOX_W - 1} height={BOX_H - 1}
         className="sx-line" />
       {all.filter((s) => s.id !== 'home').map((s) => (
-        <g key={s.id}>
-          <rect x={px(s) - 5} y={py(s) - 5} width={10} height={10}
-            className={cn('sx-line', s.id === target.id && 'sx-ink')} />
-          <text x={px(s)} y={py(s) + 14} className="spot-label">
-            {s.label}
-          </text>
-        </g>
+        <SpotMark key={s.id} spot={s} x={px(s)} y={py(s)}
+          here={s.id === target.id} />
       ))}
       <circle cx={base.x} cy={base.y} r={BASE_R} className="sx-soft" />
-      <motion.path initial={false} className="arm-links"
-        animate={{ d: `M${base.x} ${base.y} L${mid.x} ${mid.y} `
-          + `L${tip.x} ${tip.y}` }}
+      <motion.path initial={false} className="capsule"
+        animate={{ d: `M${base.x} ${base.y} L${mid.x} ${mid.y}` }}
         transition={move} />
+      <motion.path initial={false} className="capsule"
+        animate={{ d: `M${mid.x} ${mid.y} L${tip.x} ${tip.y}` }}
+        transition={move} />
+      <motion.circle initial={false} r={JOINT_R} className="sx-full"
+        animate={{ cx: mid.x, cy: mid.y }} transition={move} />
       <motion.circle initial={false} r={DOT_R} className="arm-dot"
         animate={{ cx: tip.x, cy: tip.y }} transition={move} />
     </svg>

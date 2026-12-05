@@ -14,6 +14,9 @@
 @custom-variant side (@container process (min-aspect-ratio: 2/1));
 /* A broad deck tile: the chip goes beside the drawing, not over it. */
 @custom-variant broad (@container tile (min-aspect-ratio: 8/5));
+/* A portrait deck tile: the chip goes above the drawing, and drawings
+   that can grow taller do. */
+@custom-variant portrait (@container tile (max-aspect-ratio: 3/4));
 
 /* ISA-101: neutral greys, one calm accent for selection and primary
    actions, saturated colour only for states and alarms. */
@@ -155,14 +158,35 @@ html {
    drawing area allows while both fit its height. */
 .inspect-group {
   --score-h: 5rem;
-  width: clamp(min(100cqw, 10rem), (100cqh - var(--score-h)) * 100 / 64,
-    100cqw);
+  --cam-ratio: 1.5625;
+  width: clamp(min(100cqw, 10rem),
+    (100cqh - var(--score-h)) * var(--cam-ratio), 100cqw);
 }
 
 .inspect-group > svg {
   width: 100%;
   height: auto;
-  aspect-ratio: 100 / 64;
+  aspect-ratio: var(--cam-ratio);
+}
+
+/* In a portrait tile the camera's view cone runs longer, to use the
+   height. */
+.inspect-group > .cam-tall {
+  display: none;
+}
+
+@container tile (max-aspect-ratio: 3/4) {
+  .inspect-group {
+    --cam-ratio: 1;
+  }
+
+  .inspect-group > .cam-wide {
+    display: none;
+  }
+
+  .inspect-group > .cam-tall {
+    display: block;
+  }
 }
 
 body {
@@ -234,9 +258,35 @@ body {
   stroke-width: 1;
 }
 
-.stud {
-  stroke: rgb(0 0 0 / 0.3);
-  stroke-width: 0.75;
+/* Studs lit from the top left: a shadow below right, a highlight. */
+.stud-shade {
+  fill: rgb(0 0 0 / 0.22);
+}
+
+.stud-light {
+  fill: rgb(255 255 255 / 0.45);
+}
+
+/* The crosshair on the brick being picked. */
+.aim {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* The inspect camera's view cone, teal while it looks. */
+.cone {
+  fill: var(--soft);
+}
+
+.cone-on {
+  fill: var(--accent-tint);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+
+.lens {
+  fill: var(--card);
 }
 
 .lens-glint {
@@ -268,6 +318,39 @@ body {
   stroke: var(--draw-fill);
   stroke-width: 3;
   stroke-linejoin: round;
+}
+
+.claw {
+  fill: none;
+  stroke: var(--draw-fill);
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+
+.claw-thin {
+  fill: none;
+  stroke: var(--draw-fill);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.arm-links-thick {
+  fill: none;
+  stroke: var(--draw-fill);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Arm links as white capsules, as wide as a link in the drawing's own
+   units, so they scale with the travel box. */
+.capsule {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 9;
+  stroke-linecap: round;
+  vector-effect: none;
+  filter: drop-shadow(0 0 1px var(--draw));
 }
 
 .arm-dot {

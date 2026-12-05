@@ -147,8 +147,9 @@ function Title({ children }: { children: ReactNode }) {
 }
 
 /** A station tile: title, the drawing filling the middle, the state
- * under it. The chip sits in the drawing's top right corner, or beside
- * the drawing when the tile is broad. */
+ * under it. The chip sits in the drawing's top right corner, beside the
+ * drawing when the tile is broad, or above it when the tile is
+ * portrait. */
 function DeckTile({ station, title, tone, area, picture, lines, chip,
   selected }: {
   station: Station
@@ -164,7 +165,8 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
     <TileFrame station={station} tone={tone} area={area} selected={selected}
       className="tile grid grid-rows-[auto_minmax(0,1fr)_auto] gap-1">
       <Title>{title}</Title>
-      <span className="relative flex min-h-0 min-w-0 gap-3">
+      <span className={cn('relative flex min-h-0 min-w-0 gap-3',
+        'portrait:flex-col-reverse')}>
         <span data-drawing-area
           className={cn('draw flex min-h-0 min-w-0 flex-1 items-center',
             'justify-center overflow-hidden')}>
@@ -172,7 +174,8 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
         </span>
         {chip && (
           <span className={cn('absolute top-0 right-0',
-            'broad:static broad:self-center')}>
+            'broad:static broad:self-center',
+            'portrait:static portrait:self-end')}>
             {chip}
           </span>
         )}
@@ -300,8 +303,10 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
         // Camera and score as one group, as wide as the tile allows.
         return <DeckTile {...common}
           picture={<span className="inspect-group flex flex-col gap-2">
-            <CameraSchematic looking={running != null}
+            <CameraSchematic looking={running != null} className="cam-wide"
               brick={held ? block?.brick ?? null : null} />
+            <CameraSchematic looking={running != null} className="cam-tall"
+              tall brick={held ? block?.brick ?? null : null} />
             <ScoreBar block={block} />
           </span>}
           lines={[alert ?? word, block?.defect_type ?? '']} />
