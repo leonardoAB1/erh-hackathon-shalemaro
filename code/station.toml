@@ -79,3 +79,75 @@ home = "auto"
 
 [supervisor]
 fallback_after = 3
+
+# The follower arm for the classical skills (policy/joints.py, ik_skill.py).
+# unit is Studio's robot setting: normalized (body -100..100, gripper
+# 0..100) or degrees. range_min and range_max are the follower's
+# calibration in Studio (servo ticks, read on 5 Dec). sign and trim_rad are
+# to be checked on the station: teach a pose, compare FK with the arm.
+[arm]
+unit = "normalized"
+
+[arm.joints.shoulder_pan]
+range_min = 730
+range_max = 3423
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.shoulder_lift]
+range_min = 908
+range_max = 3212
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.elbow_flex]
+range_min = 892
+range_max = 3086
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.wrist_flex]
+range_min = 990
+range_max = 3251
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.wrist_roll]
+range_min = 61
+range_max = 3937
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.gripper]
+range_min = 2047
+range_max = 3466
+sign = 1
+trim_rad = 0.0
+
+# Gripper commands in robot units (0 closed, 100 open). empty: a grasp
+# that closes below it holds nothing. Check on the station.
+[arm.gripper]
+open = 40.0
+close = 0.0
+empty = 3.0
+
+# Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
+# the station (python -m shalemaro.policy.teach --name home) and the
+# placeholder line removed; the skills refuse a placeholder pose.
+[poses.home]
+placeholder = true
+shoulder_pan = 0.0
+shoulder_lift = -95.0
+elbow_flex = 95.0
+wrist_flex = 60.0
+wrist_roll = 0.0
+gripper = 2.0
+
+[poses.inspect]
+placeholder = true
+shoulder_pan = 0.0
+shoulder_lift = -30.0
+elbow_flex = 30.0
+wrist_flex = 0.0
+wrist_roll = 0.0
+gripper = 0.0
