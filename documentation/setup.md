@@ -12,14 +12,13 @@ git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
 cd erh-hackathon-shalemaro
 bash scripts/setup_station.sh
 sudo systemctl restart systemd-logind   # then log out and in
-sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro
+sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
 uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup
 bash scripts/studio.sh                  # Studio UI on localhost:3000
 ```
 
 In Studio: **Settings > Training Targets > Modal Provider > Deploy and
 connect**, and a read-only token in **Settings > General > Hugging Face**.
-Add each team member's public key to `~/.ssh/authorized_keys`.
 
 Your own laptop, after accepting the `shalemaro-erh` GitHub invite, installing
 Tailscale and running `sudo tailscale up` (sign in with GitHub, pick
@@ -32,8 +31,7 @@ bash scripts/setup_client.sh shalemaro <station-user>
 ssh shalemaro                           # Studio on localhost:3000
 ```
 
-Send the printed public key to the station. VS Code: Remote-SSH, host
-`shalemaro`. Details for each step follow below.
+VS Code: Remote-SSH, host `shalemaro`. Details for each step follow below.
 
 ## Station laptop, at the laptop, once
 
@@ -60,7 +58,7 @@ Then, by hand:
 
 1. `sudo systemctl restart systemd-logind`, log out and in again
 2. Join the team tailnet as the station (see [Team tailnet](#team-tailnet)):
-   `sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro`
+   `sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro`
 3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
    [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
 4. Modal (GPU training, USD 100 credit per participant): redeem your credit
@@ -72,7 +70,6 @@ Then, by hand:
    connect**. Running jobs keep billing even with Studio closed
 5. Hugging Face read-only token in Studio **Settings > General > Hugging
    Face** (needed for SmolVLA and Pi0.5)
-6. Add each team member's public key to `~/.ssh/authorized_keys`
 
 Start Physical AI Studio in the background:
 
@@ -147,6 +144,9 @@ station and your laptop find each other on any network.
 - **What anyone reaches:** only devices tagged `tag:station`, admins
   included. No laptop can open a connection to another laptop, and the
   station cannot open one to a laptop. Admins only manage the tailnet
+- **SSH:** Tailscale SSH into the station. The tailnet login decides who gets
+  in: no SSH keys to collect, and it works on venue networks that block SSH,
+  since all traffic runs inside the tailnet
 - **Policy:** [tailscale-policy.hujson](tailscale-policy.hujson), the copy of
   the live policy in the admin console (Access controls)
 
@@ -161,7 +161,7 @@ Join from your laptop:
 Join the station (an admin runs this, since only admins may tag):
 
 ```
-sudo tailscale up --advertise-tags=tag:station --hostname=shalemaro
+sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
 ```
 
 Tagged devices have no key expiry, so the station stays reachable all
@@ -180,8 +180,8 @@ cd erh-hackathon-shalemaro
 bash scripts/setup_client.sh shalemaro <station-user>
 ```
 
-It creates an SSH key if you have none and prints it (send it to whoever
-manages the station), and adds a `shalemaro` entry to `~/.ssh/config` with
+It creates an SSH key if you have none (used for GitHub pushes through agent
+forwarding; the station itself needs no key) and adds a `shalemaro` entry to `~/.ssh/config` with
 agent forwarding and the Studio ports forwarded. Join the team tailnet first
 (see [Team tailnet](#team-tailnet)).
 
