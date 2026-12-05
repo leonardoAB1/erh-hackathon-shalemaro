@@ -23,12 +23,46 @@ sudo apt-get install -y -q openssh-server tmux git curl ffmpeg libgl1 \
     build-essential g++
 sudo systemctl enable --now ssh
 
-step "No sleep, no suspend on lid close"
+step "Never sleep, lock or power down: lid, keys, idle, USB, Wi-Fi"
 sudo systemctl mask sleep.target suspend.target hibernate.target \
-    hybrid-sleep.target
+    hybrid-sleep.target suspend-then-hibernate.target
 sudo mkdir -p /etc/systemd/logind.conf.d
-printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n' \
-    | sudo tee /etc/systemd/logind.conf.d/no-lid-sleep.conf >/dev/null
+sudo tee /etc/systemd/logind.conf.d/no-lid-sleep.conf >/dev/null <<'CONF'
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+HandleLidSwitchDocked=ignore
+HandleSuspendKey=ignore
+HandleHibernateKey=ignore
+IdleAction=ignore
+CONF
+sudo systemctl kill -s HUP systemd-logind
+
+# Arms and cameras drop out when USB autosuspends them.
+sudo tee /etc/udev/rules.d/91-usb-no-autosuspend.rules >/dev/null <<'CONF'
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
+CONF
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=usb --action=add
+
+# Applies at the next Wi-Fi reconnect.
+sudo mkdir -p /etc/NetworkManager/conf.d
+sudo tee /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf >/dev/null <<'CONF'
+[connection]
+wifi.powersave = 2
+CONF
+
+# Desktop: no automatic suspend, no screen blank, no lock.
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+if has gsettings; then
+    power="org.gnome.settings-daemon.plugins.power"
+    gsettings set "$power" sleep-inactive-ac-type nothing
+    gsettings set "$power" sleep-inactive-battery-type nothing
+    gsettings set "$power" power-button-action nothing
+    gsettings set org.gnome.desktop.session idle-delay 0
+    gsettings set org.gnome.desktop.screensaver lock-enabled false
+    gsettings set org.gnome.desktop.screensaver idle-activation-enabled false
+fi
 
 step "Serial, camera, USB and GPU access for $USER"
 for group in dialout video plugdev render; do
@@ -100,7 +134,6 @@ ls /dev/v4l/by-id/ 2>/dev/null || echo "  none found"
 cat <<MSG
 
 == Done. Still to do by hand (documentation/setup.md):
-  sudo systemctl restart systemd-logind   # lid setting
   log out and in again                    # group access
   sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
                                           # join the team tailnet as the station
