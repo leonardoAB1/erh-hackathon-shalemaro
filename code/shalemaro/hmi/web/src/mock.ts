@@ -5,7 +5,33 @@
 // every station and, along the way, shows a learned-to-IK fallback, an
 // unsure verdict with an operator question, a missing tray that holds the
 // run, and alarms of all three priorities.
-import { allowed, WHY_NOT } from './fsm.js'
+import { allowed, WHY_NOT } from './fsm'
+import type {
+  Alarm, BlockView, Command, CommandMessage, EventKind, HmiEvent, Metrics,
+  RunState, ServerMessage, Snapshot, Station, StationStatus, Step, StepView,
+  Strategy, StrategyMode,
+} from './types'
+
+type Listener = (message: ServerMessage) => void
+interface Plan {
+  brick: string
+  score: number
+  verdict: 'good' | 'bad' | 'unsure'
+  defect?: string
+  pickFails?: boolean
+  trayAlarm?: boolean
+  trayMissing?: boolean
+}
+interface StepSpec {
+  station: string | null
+  strategy: Strategy | null
+  skill: string
+  device: string | null
+  latency: number | null
+  seconds: number
+}
+type ModelName = 'detect' | 'pick' | 'identify' | 'tags'
+type MotionStep = 'pick' | 'place' | 'home'
 
 const SNAPSHOT_PERIOD_MS = 100
 const METRICS_PERIOD_MS = 1000
@@ -14,9 +40,12 @@ const MAX_EVENTS = 40
 const ASK_TIMEOUT_S = 12
 const MISSING_TRAY_S = 6
 
-const world = (x, y) => ({ frame: 'world', x, y, z: 0, yaw: 0 })
+const world = (x: number, y: number) => ({ frame: 'world', x, y, z: 0, yaw: 0 })
 
-const STATIONS = [
+type MockStation = Omit<Station, 'seen' | 'status' | 'count' | 'tag'
+  | 'defect_type'> & { tag?: number, defect_type?: string }
+
+const STATIONS: MockStation[] = [
   { id: 'pick_area', role: 'pick_area', label: 'Pick area',
     locator: 'shape', camera: 'overhead', icon: 'square-dashed',
     pose: world(0.0, 0.2) },
@@ -38,7 +67,7 @@ const STATIONS = [
 ]
 
 // The blocks of one run, in order. Each shows one situation.
-const SCRIPT = [
+const SCRIPT: Plan[] = [
   { brick: 'red_2x4', score: 0.18, verdict: 'good' },
   { brick: 'blue_2x2', score: 0.71, verdict: 'bad',
     defect: 'missing_stud', pickFails: true },
@@ -50,7 +79,7 @@ const SCRIPT = [
 const THRESHOLD = 0.5
 
 // What each step does: station, strategy, skill, device, latency, length.
-const STEP_SPECS = {
+const STEP_SPECS: Record<Step, StepSpec> = {
   survey: { station: 'pick_area', strategy: 'vision', skill: 'Tags + depth',
     device: 'CPU', latency: 14, seconds: 0.8 },
   pick: { station: 'pick_area', strategy: 'learned', skill: 'ACT pick',
@@ -73,17 +102,19 @@ const STEP_SPECS = {
   log: { station: 'home', strategy: null, skill: 'Trial log',
     device: null, latency: null, seconds: 0.3 },
 }
-const IK_PICK = { strategy: 'ik', skill: 'IK grasp', device: 'CPU',
+const IK_PICK: { strategy: Strategy, skill: string, device: string,
+  latency: number } = { strategy: 'ik', skill: 'IK grasp', device: 'CPU',
   latency: 3 }
 
 // Base latency in ms of each model per device, for the metrics.
-const MODEL_LATENCY = {
+const MODEL_LATENCY: Record<ModelName, Record<string, number>> = {
   detect: { CPU: 61, GPU: 17, NPU: 23 },
   pick: { CPU: 140, GPU: 41, NPU: 55 },
   identify: { CPU: 9, GPU: 6, NPU: 7 },
   tags: { CPU: 14, GPU: 14, NPU: 14 },
 }
-const MODEL_INFO = {
+const MODEL_INFO: Record<ModelName,
+  { precision: string, input_size: string, device: string }> = {
   detect: { precision: 'INT8', input_size: '256x256', device: 'NPU' },
   pick: { precision: 'FP16', input_size: '2x480x640', device: 'GPU' },
   identify: { precision: 'FP32', input_size: '224x224', device: 'CPU' },
@@ -91,16 +122,46 @@ const MODEL_INFO = {
 }
 
 const now = () => Date.now() / 1000
-const jitter = (value, spread) => value * (1 + (Math.random() - 0.5) * spread)
-const round = (value, digits = 1) => Number(value.toFixed(digits))
+const jitter = (value: number, spread: number) => value * (1 + (Math.random() - 0.5) * spread)
+const round = (value: number, digits = 1) => Number(value.toFixed(digits))
 
-function quantile(values, q) {
+function quantile(values: number[], q: number): number | null {
   if (!values.length) return null
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+    ?? null
 }
 
 export class MockServer {
+  listeners = new Set<Listener>()
+  timers: ReturnType<typeof setInterval>[] = []
+  runState: RunState = 'running'
+  mode: 'auto' | 'step' = 'auto'
+  cause = ''
+  cycleIndex = 0
+  left = BLOCKS_PER_RUN
+  counts: Record<string, number> = {}
+  strategyModes: Record<MotionStep, StrategyMode> = {
+    pick: 'auto', place: 'auto', home: 'auto' }
+  alarms: Alarm[] = []
+  events: HmiEvent[] = []
+  seen: Record<string, boolean> = {}
+  devices = {} as Record<ModelName, string>
+  history = {} as Record<ModelName, number[]>
+  cycleTimes: number[] = []
+  attempts: Record<MotionStep, number> = { pick: 0, place: 0, home: 0 }
+  fallbacks: Record<MotionStep, number> = { pick: 0, place: 0, home: 0 }
+  done = 0
+  plan: Plan = SCRIPT[0]!
+  block!: BlockView
+  question: Snapshot['question'] = null
+  steps: Step[] = []
+  views: StepView[] = []
+  stepIndex = 0
+  stepElapsed = 0
+  fellBack = false
+  cycleStart = 0
+
   constructor() {
     this.listeners = new Set()
     this.timers = []
@@ -116,10 +177,10 @@ export class MockServer {
     this.seen = Object.fromEntries(STATIONS.map((s) => [s.id, true]))
     this.devices = Object.fromEntries(
       Object.entries(MODEL_INFO).map(([m, info]) => [m, info.device]),
-    )
+    ) as Record<ModelName, string>
     this.history = Object.fromEntries(
       Object.keys(MODEL_INFO).map((m) => [m, []]),
-    )
+    ) as unknown as Record<ModelName, number[]>
     this.cycleTimes = []
     this.attempts = { pick: 0, place: 0, home: 0 }
     this.fallbacks = { pick: 0, place: 0, home: 0 }
@@ -132,7 +193,7 @@ export class MockServer {
 
   // --- wiring -------------------------------------------------------------
 
-  subscribe(listener) {
+  subscribe(listener: Listener): () => void {
     this.listeners.add(listener)
     if (!this.timers.length) {
       this.timers.push(setInterval(() => this.tick(), SNAPSHOT_PERIOD_MS))
@@ -152,15 +213,16 @@ export class MockServer {
     }
   }
 
-  emit(type, data) {
-    this.listeners.forEach((listener) => listener({ type, data }))
+  emit(type: string, data: unknown): void {
+    const message = { type, data } as ServerMessage
+    this.listeners.forEach((listener) => listener(message))
   }
 
   // --- the cycle ----------------------------------------------------------
 
   newCycle() {
     this.cycleIndex += 1
-    this.plan = SCRIPT[(this.cycleIndex - 1) % SCRIPT.length]
+    this.plan = SCRIPT[(this.cycleIndex - 1) % SCRIPT.length]!
     this.block = { index: this.cycleIndex, brick: null, score: null,
       threshold: THRESHOLD, verdict: null, defect_type: null,
       target_station: null, grasp_attempts: 0 }
@@ -177,9 +239,9 @@ export class MockServer {
     this.startStep()
   }
 
-  view(step) {
+  view(step: Step): StepView {
     const spec = STEP_SPECS[step]
-    const view = { step, station_id: spec.station ?? '',
+    const view: StepView = { step, station_id: spec.station ?? '',
       status: 'upcoming', strategy: null, skill: null, device: null,
       latency_ms: null, note: '' }
     if (step === 'pick' && this.strategyModes.pick === 'classical_only') {
@@ -189,21 +251,24 @@ export class MockServer {
       device: spec.device }
   }
 
-  ikPlan() {
+  ikPlan(): Pick<StepView, 'strategy' | 'skill' | 'device'> {
     return { strategy: IK_PICK.strategy, skill: IK_PICK.skill,
       device: IK_PICK.device }
   }
 
-  get step() {
-    return this.steps[this.stepIndex]
+  get step(): Step {
+    return this.steps[this.stepIndex] ?? 'survey'
   }
 
   startStep() {
-    const view = this.views[this.stepIndex]
+    const view = this.views[this.stepIndex]!
     view.status = 'active'
     this.stepElapsed = 0
     if (this.step === 'survey' && this.plan.trayMissing) {
       this.seen.good = false
+    }
+    if (this.step === 'survey') {
+      this.log('step_started', 'survey', 'survey')
     }
     if (this.step === 'pick') this.block.grasp_attempts = 1
     if (this.step === 'ask') {
@@ -218,10 +283,10 @@ export class MockServer {
       this.block.target_station = this.target()
       view.station_id = this.block.target_station
     }
-    if (this.step in this.attempts) this.attempts[this.step] += 1
+    if (this.step in this.attempts) this.attempts[this.step as MotionStep] += 1
   }
 
-  target() {
+  target(): string {
     const { verdict, defect_type: defect } = this.block
     if (verdict === 'good') return 'good'
     if (defect && STATIONS.some((s) => s.id === defect)) return defect
@@ -235,7 +300,7 @@ export class MockServer {
 
   advance() {
     const spec = STEP_SPECS[this.step]
-    const view = this.views[this.stepIndex]
+    const view = this.views[this.stepIndex]!
     this.stepElapsed += SNAPSHOT_PERIOD_MS / 1000
 
     if (this.step === 'survey' && !this.seen.good) {
@@ -260,14 +325,15 @@ export class MockServer {
     this.cause = 'Good tray (tag 3) not seen'
     this.raise('1', 'Good tray (tag 3) not seen',
       'Put it in view of the overhead camera', 'tray_good')
-    this.views[this.stepIndex].note = 'good tray not seen'
+    this.views[this.stepIndex]!.note = 'good tray not seen'
     this.log('alarm', 'Held: Good tray (tag 3) not seen', 'survey')
     // In the mock the tray comes back by itself, then the run resumes.
     setTimeout(() => {
       this.seen.good = true
       this.plan = { ...this.plan, trayMissing: false }
       this.clear('tray_good')
-      this.views[this.stepIndex].note = ''
+      const held = this.views[this.stepIndex]
+      if (held) held.note = ''
       if (this.runState === 'held') {
         this.runState = 'running'
         this.cause = ''
@@ -276,7 +342,7 @@ export class MockServer {
     }, MISSING_TRAY_S * 1000)
   }
 
-  fallBack(view) {
+  fallBack(view: StepView): void {
     this.fellBack = true
     this.fallbacks.pick += 1
     this.block.grasp_attempts = 2
@@ -288,7 +354,7 @@ export class MockServer {
     this.stepElapsed = 0
   }
 
-  finishStep(view) {
+  finishStep(view: StepView): void {
     const spec = STEP_SPECS[this.step]
     view.status = 'done'
     const base = view.strategy === 'ik' ? IK_PICK.latency : spec.latency
@@ -307,7 +373,7 @@ export class MockServer {
         view.strategy, null, duration)
     }
     if (this.step === 'place') {
-      const tray = this.block.target_station
+      const tray = this.block.target_station ?? 'bad'
       this.counts[tray] = (this.counts[tray] ?? 0) + 1
       this.left -= 1
       if (this.plan.trayAlarm) {
@@ -329,10 +395,10 @@ export class MockServer {
       this.log('run', 'One cycle done; Ready')
     }
     this.newCycle()
-    if (this.runState === 'idle') this.views[0].status = 'upcoming'
+    if (this.runState === 'idle') this.views[0]!.status = 'upcoming'
   }
 
-  answer(answer, timedOut = false) {
+  answer(answer: 'good' | 'bad', timedOut = false): void {
     this.block.verdict = answer
     this.question = null
     const who = timedOut ? 'mock answered' : 'operator answered'
@@ -343,7 +409,8 @@ export class MockServer {
 
   // --- alarms and events --------------------------------------------------
 
-  raise(priority, text, action, key) {
+  raise(priority: Alarm['priority'], text: string, action: string,
+    key: string): void {
     if (this.alarms.some((a) => a.id === key && a.active)) return
     this.alarms = this.alarms.filter((a) => a.id !== key)
     this.alarms.push({ id: key, priority, text, action, since: now(),
@@ -351,14 +418,15 @@ export class MockServer {
     this.log('alarm', `Alarm ${priority}: ${text}`)
   }
 
-  clear(key) {
+  clear(key: string): void {
     this.alarms = this.alarms
       .map((a) => (a.id === key ? { ...a, active: false } : a))
       .filter((a) => a.active || !a.acked)
   }
 
-  log(kind, text, step = null, strategy = null, reason = null,
-    duration = null) {
+  log(kind: EventKind, text: string, step: Step | null = null,
+    strategy: Strategy | null = null, reason: string | null = null,
+    duration: number | null = null): void {
     this.events.push({ time: now(), kind, text, step, strategy, reason,
       duration_ms: duration })
     this.events = this.events.slice(-MAX_EVENTS)
@@ -366,13 +434,15 @@ export class MockServer {
 
   // --- commands -----------------------------------------------------------
 
-  command({ id, name, args = {} }) {
-    const reply = (ok, why = '') => {
+  command({ id, name, args = {} }: CommandMessage): void {
+    const a = args as Record<string, string>
+    const reply = (ok: boolean, why = '') => {
       setTimeout(() => this.emit('ack', { id, ok, why }), 0)
-      return { id, ok, why }
     }
     if (!(name in WHY_NOT)) return reply(false, `Unknown command ${name}`)
-    if (!allowed(name, this.runState)) return reply(false, WHY_NOT[name])
+    if (!allowed(name as Command, this.runState)) {
+      return reply(false, WHY_NOT[name as Command])
+    }
 
     switch (name) {
       case 'start':
@@ -413,39 +483,39 @@ export class MockServer {
         this.cause = ''
         this.clear('estop')
         this.newCycle()
-        this.views[0].status = 'upcoming'
+        this.views[0]!.status = 'upcoming'
         this.log('command', 'Reset')
         break
       case 'ack':
         this.alarms = this.alarms
-          .map((a) => (!args.alarm_id || a.id === args.alarm_id
-            ? { ...a, acked: true } : a))
+          .map((alarm) => (!a.alarm_id || alarm.id === a.alarm_id
+            ? { ...alarm, acked: true } : alarm))
           .filter((a) => a.active || !a.acked)
         break
       case 'answer':
         if (!this.question) return reply(false, WHY_NOT.answer)
-        this.answer(args.answer)
+        this.answer(a.answer as 'good' | 'bad')
         break
       case 'set_strategy':
-        this.strategyModes[args.step] = args.mode
-        this.log('command', `Strategy for ${args.step}: ${args.mode}`)
+        this.strategyModes[a.step as MotionStep] = a.mode as StrategyMode
+        this.log('command', `Strategy for ${a.step}: ${a.mode}`)
         break
       case 'set_device':
-        this.devices[args.model] = args.device
-        this.history[args.model] = []
-        this.log('command', `${args.model} now runs on ${args.device}`)
+        this.devices[a.model as ModelName] = a.device ?? 'CPU'
+        this.history[a.model as ModelName] = []
+        this.log('command', `${a.model} now runs on ${a.device}`)
         break
       case 'bind_tag':
-        this.log('command', `Tag ${args.tag} bound to ${args.role}`)
+        this.log('command', `Tag ${a.tag} bound to ${a.role}`)
         break
       default:
         break
     }
     this.emit('snapshot', this.snapshot())
-    return reply(true)
+    reply(true)
   }
 
-  abortSteps() {
+  abortSteps(): void {
     this.question = null
     this.views.forEach((v) => {
       if (v.status === 'active') v.status = 'held'
@@ -454,7 +524,7 @@ export class MockServer {
 
   // --- messages -----------------------------------------------------------
 
-  stationStatus(station) {
+  stationStatus(station: { id: string, role: string }): StationStatus {
     if (!this.seen[station.id]) return 'missing'
     const mine = this.views.filter((v) => v.station_id === station.id)
     const isTray = ['good_tray', 'bad_tray', 'defect_tray']
@@ -471,13 +541,14 @@ export class MockServer {
     return 'upcoming'
   }
 
-  snapshot() {
+  snapshot(): Snapshot {
     const active = STATIONS.find((s) => s.id === this.views[this.stepIndex]
       ?.station_id)
     const stations = STATIONS.map((s) => {
-      const station = { tag: null, defect_type: null, ...s,
+      const station: Station = { tag: null, defect_type: null, ...s,
         seen: this.seen[s.id], status: this.stationStatus(s),
-        count: s.role === 'pick_area' ? this.left : this.counts[s.id] ?? 0 }
+        count: s.role === 'pick_area' ? this.left : this.counts[s.id] ?? 0,
+      } as Station
       if (s.id === 'gripper' && active) station.pose = active.pose
       return station
     })
@@ -514,24 +585,27 @@ export class MockServer {
     }
   }
 
-  metrics() {
+  metrics(): Metrics {
     const busy = this.runState === 'running'
-    const models = Object.entries(MODEL_INFO).map(([model, info]) => {
+    const models = (Object.entries(MODEL_INFO) as [ModelName,
+      typeof MODEL_INFO.detect][]).map(([model, info]) => {
       const device = this.devices[model]
       const history = this.history[model]
       if (busy || !history.length) {
-        history.push(jitter(MODEL_LATENCY[model][device], 0.3))
+        history.push(jitter(MODEL_LATENCY[model][device] ?? 50, 0.3))
       }
       this.history[model] = history.slice(-200)
       return { model, device, precision: info.precision,
-        input_size: info.input_size, last_ms: round(history.at(-1)),
-        p50_ms: round(quantile(history, 0.5)),
-        p95_ms: round(quantile(history, 0.95)), count: history.length }
+        input_size: info.input_size, last_ms: round(history.at(-1) ?? 0),
+        p50_ms: round(quantile(history, 0.5) ?? 0),
+        p95_ms: round(quantile(history, 0.95) ?? 0),
+        count: history.length }
     })
     const power = busy ? jitter(27, 0.15) : jitter(9, 0.1)
     const cycle = this.cycleTimes
     const p50 = quantile(cycle, 0.5)
-    const fallback = Object.fromEntries(Object.keys(this.attempts).map(
+    const steps = Object.keys(this.attempts) as MotionStep[]
+    const fallback = Object.fromEntries(steps.map(
       (s) => [s, this.attempts[s] ? this.fallbacks[s] / this.attempts[s]
         : 0]))
     return {
@@ -545,7 +619,7 @@ export class MockServer {
       temps_c: { cpu_package: round(jitter(busy ? 71 : 48, 0.05)),
         gpu: round(jitter(busy ? 66 : 45, 0.05)) },
       cycle_p50_s: p50 ? round(p50) : null,
-      cycle_p95_s: cycle.length ? round(quantile(cycle, 0.95)) : null,
+      cycle_p95_s: cycle.length ? round(quantile(cycle, 0.95) ?? 0) : null,
       blocks_per_min: p50 ? round(60 / p50) : null,
       success_rate: this.done ? 1 : null,
       fallback_rate: fallback,
@@ -556,9 +630,9 @@ export class MockServer {
   }
 }
 
-let server = null
+let server: MockServer | null = null
 
-export function mockServer() {
+export function mockServer(): MockServer {
   server ??= new MockServer()
   return server
 }

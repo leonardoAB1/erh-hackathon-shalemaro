@@ -1,14 +1,14 @@
-// Mirror of code/shalemaro/fsm.py: ALLOWED, WHY_NOT, SCREEN_WORDS,
-// STATE_ICONS and STEP_WORDS. The server is the authority and answers every
-// command with an ack; this copy only greys out controls ahead of time.
-// Change it whenever fsm.py changes.
+// Mirror of code/shalemaro/fsm.py: ALLOWED, WHY_NOT, SCREEN_WORDS and
+// STEP_WORDS. The server is the authority and acks every command; this
+// copy only hides or greys controls ahead of time. Keep it in step.
+import type { Command, RunState, Step } from './types'
 
-const ALL = [
+const ALL: RunState[] = [
   'idle', 'running', 'holding', 'held',
   'stopping', 'stopped', 'aborted', 'faulted',
 ]
 
-export const ALLOWED = {
+export const ALLOWED: Record<Command, RunState[]> = {
   start: ['idle', 'stopped'],
   step: ['idle', 'stopped'],
   pause: ['running'],
@@ -23,7 +23,7 @@ export const ALLOWED = {
   bind_tag: ['idle', 'stopped'],
 }
 
-export const WHY_NOT = {
+export const WHY_NOT: Record<Command, string> = {
   start: 'Only from Ready or Stopped',
   step: 'Only from Ready or Stopped',
   pause: 'Only while running',
@@ -38,7 +38,7 @@ export const WHY_NOT = {
   bind_tag: 'Stop the run first',
 }
 
-export const SCREEN_WORDS = {
+export const SCREEN_WORDS: Record<RunState, string> = {
   idle: 'Ready',
   running: 'Running',
   holding: 'Pausing',
@@ -49,18 +49,7 @@ export const SCREEN_WORDS = {
   faulted: 'Fault',
 }
 
-export const STATE_ICONS = {
-  idle: 'circle',
-  running: 'play',
-  holding: 'pause',
-  held: 'pause',
-  stopping: 'square',
-  stopped: 'square',
-  aborted: 'octagon-x',
-  faulted: 'triangle-alert',
-}
-
-export const STEP_WORDS = {
+export const STEP_WORDS: Record<Step, string> = {
   survey: 'Survey',
   pick: 'Pick',
   check_grasp: 'Check grasp',
@@ -73,9 +62,15 @@ export const STEP_WORDS = {
   log: 'Log',
 }
 
-// fsm.MOTION_STEPS, in the order the cycle runs them.
-export const MOTION_STEPS = ['pick', 'place', 'home']
+/** The cycle in order; `ask` only runs when the verdict is unsure. */
+export const CYCLE: Step[] = [
+  'survey', 'pick', 'check_grasp', 'identify', 'inspect', 'decide',
+  'ask', 'place', 'home', 'log',
+]
 
-export function allowed(command, state) {
-  return Boolean(state) && ALLOWED[command].includes(state)
+/** fsm.MOTION_STEPS: steps run by the supervisor's strategy chains. */
+export const MOTION_STEPS: Step[] = ['pick', 'place', 'home']
+
+export function allowed(command: Command, state?: RunState | null): boolean {
+  return state != null && ALLOWED[command].includes(state)
 }

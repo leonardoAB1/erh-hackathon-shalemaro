@@ -1,0 +1,143 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant short (@media (max-height: 900px));
+
+/* ISA-101: neutral greys, one calm accent for selection and primary
+   actions, saturated colour only for states and alarms. */
+:root {
+  --page: #f3f3f5;
+  --card: #ffffff;
+  --line: #e3e3e8;
+  --line-strong: #c9c9d1;
+  --ink: #1d1d22;
+  --mute: #6b6b76;
+  --accent: #0f5e66;
+  --accent-ink: #ffffff;
+  --accent-tint: #e4f0f1;
+  --ok: #1e8e3e;
+  --warn: #b06000;
+  --bad: #c5221f;
+  --p3: #c99a00;
+  --warn-tint: #fdf1e2;
+  --bad-tint: #fce8e6;
+  --p3-tint: #fdf7dc;
+  --draw: #8a8a94;
+  --draw-fill: #4a4a52;
+  --video: #000000;
+}
+
+[data-theme='dark'] {
+  --page: #0e0e11;
+  --card: #18181c;
+  --line: #2a2a31;
+  --line-strong: #3b3b44;
+  --ink: #ececf1;
+  --mute: #9a9aa6;
+  --accent: #4aa3ab;
+  --accent-ink: #0b1d1f;
+  --accent-tint: #15302f;
+  --ok: #4cbf68;
+  --warn: #e0912f;
+  --bad: #f0625a;
+  --p3: #e2c044;
+  --warn-tint: #33240f;
+  --bad-tint: #3a1614;
+  --p3-tint: #302a10;
+  --draw: #7b7b86;
+  --draw-fill: #c9c9d1;
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-tint: var(--accent-tint);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-p3: var(--p3);
+  --color-warn-tint: var(--warn-tint);
+  --color-bad-tint: var(--bad-tint);
+  --color-p3-tint: var(--p3-tint);
+  --color-draw: var(--draw);
+  --color-draw-fill: var(--draw-fill);
+  --color-video: var(--video);
+  /* The only type sizes: 12, 14, 16, 20 and 28 px. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-xl: 1.25rem;
+  --text-big: 1.75rem;
+  --text-big--line-height: 1.1;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Station tiles: the drawing shrinks on low screens, then the setpoint and
+   the strategy line give way, in that order. */
+:root {
+  --draw-h: 56px;
+}
+
+@media (max-height: 940px) {
+  :root {
+    --draw-h: 48px;
+  }
+
+  .setpoint {
+    display: none;
+  }
+}
+
+@media (max-height: 820px) {
+  :root {
+    --draw-h: 36px;
+  }
+
+  .strategy {
+    display: none !important;
+  }
+}
+
+/* The cycle checklist: one column, two on short screens. */
+.steps-list {
+  grid-template-rows: repeat(10, 22px);
+}
+
+@media (max-height: 900px) {
+  .steps-list {
+    grid-template-rows: repeat(5, 20px);
+    column-gap: 0.5rem;
+  }
+}
