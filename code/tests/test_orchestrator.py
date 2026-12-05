@@ -20,8 +20,8 @@ from shalemaro.fsm import Mode, RunState, Step
 from shalemaro.orchestrator import CycleRecord, Orchestrator, Survey
 from shalemaro.skills import DONE, FakeSkill, failed
 
-GOOD_TAG = 3
-BAD_TAG = 7
+GOOD_TAG = 1
+BAD_TAG = 2
 DEFECT_TAG = 9
 THRESHOLD = 0.5
 MAX_TICKS = 500
@@ -288,7 +288,7 @@ def test_missing_tray_holds_and_resume_resurveys() -> None:
     rig.run()
     assert rig.orch.run_state is RunState.HELD
     assert rig.orch.stations["good"].status is StationStatus.MISSING
-    assert "tag 3" in rig.orch.cause
+    assert f"tag {GOOD_TAG}" in rig.orch.cause
     cell.tags[GOOD_TAG] = Pose("world", 0.3, 0, 0)
     rig.orch.command("resume")
     rig.run()
