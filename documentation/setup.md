@@ -61,8 +61,10 @@ Then, by hand:
    admin page
 3. Intel drivers, if the check shows no `GPU` or `NPU`: follow the
    [Intel Edge Pack guide](https://docs.openedgeplatform.intel.com/dev/platform-software/edge-pack/get-started.html)
-4. Modal (GPU training, USD 100 credit per participant), as the user that runs
-   Studio:
+4. Modal (GPU training, USD 100 credit per participant): redeem your credit
+   with the [Modal credit form](https://modal.fillout.com/t/qMXCmRGseUus)
+   and the code shared in the team chat (never in this repo), then, as the
+   user that runs Studio:
    `uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup`,
    then in Studio **Settings > Training Targets > Modal Provider > Deploy and
    connect**. Running jobs keep billing even with Studio closed
@@ -199,7 +201,8 @@ Detection, runtime, optimisation:
 Arm and training:
 
 - [LeRobot SO-101 guide, Linux](https://huggingface.co/docs/lerobot/so101?example=Linux)
-- [Modal](https://modal.com), [pricing](https://modal.com/pricing)
+- [Modal](https://modal.com), [pricing](https://modal.com/pricing),
+  [credit form](https://modal.fillout.com/t/qMXCmRGseUus)
 
 Remote access:
 
