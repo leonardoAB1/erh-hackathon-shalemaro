@@ -1,8 +1,9 @@
 """Brick candidates inside the pick area, with pose and brick type.
 
-Depth first: the table plane is fitted inside the pick area and anything
-standing above it is cut out by ``depth_extract.extract_candidates``, with
-that plane as the empty reference. Without depth, saturated colour inside
+Depth first: anything standing above the empty table is cut out by
+``depth_extract.extract_candidates``. The empty table is the recorded
+reference from ``depth_replay reference`` when given, otherwise a plane
+fitted inside the pick area. Without depth, saturated colour inside
 the pick area (the table is white, the tape black) gives the candidates.
 
 Each candidate gets a centre, a yaw from ``cv2.minAreaRect``, a length
@@ -12,6 +13,7 @@ below; colour and length together name one of the 8 brick types.
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
@@ -83,10 +85,14 @@ LONG_MIN_M = 0.024
 MIN_SATURATION = 80
 MIN_VALUE = 60
 MIN_COLOR_AREA_PX = 80
-HEIGHT_MM = 8
-"""Depth: minimum height above the table plane."""
+HEIGHT_MM = 12
+"""Depth: minimum height above the empty table, as tuned for the
+pick-demos replay (documentation/setup.md)."""
 MIN_DEPTH_AREA_PX = 80
 OPEN_KERNEL_PX = 3
+MAX_TOP_M = 0.08
+"""Higher above the table than a few stacked bricks: a hand or the
+gripper, dropped (only checked when world is known)."""
 
 
 @dataclass(frozen=True)
@@ -251,30 +257,61 @@ def plane_reference(
     return np.rint(z).astype(np.uint16)
 
 
+@dataclass(frozen=True)
+class DepthReference:
+    """An empty-table depth frame and the tape corners it was built with,
+    as ``depth_replay reference`` writes it (see documentation/setup.md,
+    "Offline depth extraction")."""
+
+    depth_mm: NDArray[np.uint16]
+    tape_corners_px: NDArray[np.int64] | None = None
+
+
+def load_reference(path: Path) -> DepthReference:
+    with np.load(path) as data:
+        corners = data["tape_corners"] if "tape_corners" in data else None
+        return DepthReference(data["depth"], corners)
+
+
 def depth_regions(
     depth_mm: NDArray[np.uint16],
     intrinsics: Intrinsics,
     area: PickArea,
+    reference: DepthReference | None = None,
 ) -> list[NDArray[np.bool_]] | None:
-    """Regions standing above the table plane, None without a plane."""
-    corners = np.round(area.corners_px).astype(np.int64)
+    """Regions standing above the empty table, None without a reference.
+
+    The empty table is the recorded reference when there is one (the
+    colleague's tape-reference.npz), otherwise a plane fitted to the depth
+    inside the tape. Either way ``depth_extract.extract_candidates`` cuts
+    the regions out, inside the outside tape corners.
+    """
+    corners = area.outer_px if area.outer_px is not None else area.corners_px
+    if reference is not None and reference.tape_corners_px is not None:
+        corners = reference.tape_corners_px
     try:
-        roi, workspace = tape_workspace(depth_mm.shape, corners)
+        roi, workspace = tape_workspace(
+            depth_mm.shape, np.round(corners).astype(np.int64)
+        )
     except ValueError:
         return None
-    reference = plane_reference(depth_mm, intrinsics, workspace)
-    if reference is None:
+    if reference is not None and reference.depth_mm.shape == depth_mm.shape:
+        empty = reference.depth_mm
+    else:
+        inside = polygon_mask(depth_mm.shape, area.corners_px)
+        empty = plane_reference(depth_mm, intrinsics, inside)
+    if empty is None:
         return None
     candidates = extract_candidates(
         depth_mm,
-        reference,
+        empty,
         roi,
         height_mm=HEIGHT_MM,
         min_area=MIN_DEPTH_AREA_PX,
         workspace=workspace,
     )
-    heights = reference.astype(np.int32) - depth_mm
-    above = workspace & (depth_mm > 0) & (heights >= HEIGHT_MM)
+    heights = empty.astype(np.int32) - depth_mm
+    above = workspace & (depth_mm > 0) & (empty > 0) & (heights >= HEIGHT_MM)
     regions = []
     for candidate in candidates:
         box = np.zeros_like(above)
@@ -352,6 +389,7 @@ def find_blocks(
     depth_mm: NDArray[np.uint16] | None = None,
     T_world_cam: Transform | None = None,
     demo_polygon_world: list | None = None,
+    reference: DepthReference | None = None,
 ) -> list[BrickCandidate]:
     """Brick candidates in the pick area, nearest the image top first.
 
@@ -366,7 +404,7 @@ def find_blocks(
     regions = None
     source = "depth"
     if depth_mm is not None:
-        regions = depth_regions(depth_mm, intrinsics, area)
+        regions = depth_regions(depth_mm, intrinsics, area, reference)
     if not regions:
         regions = color_regions(image, area_mask)
         source = "color"
@@ -382,6 +420,8 @@ def find_blocks(
             length = length_class(rect[1])
             if located is not None:
                 pose, long_side_m = located
+                if T_world_cam is not None and pose.z > MAX_TOP_M:
+                    continue
                 length = "long" if long_side_m >= LONG_MIN_M else "short"
             inside = area.contains_px(*rect[0])
             if pose is not None and demo_polygon_world:
