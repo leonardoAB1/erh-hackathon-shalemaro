@@ -1,10 +1,11 @@
 # The sorting cell: stations, how each is found, rules and timeouts.
-# Read by shalemaro.config. Tag ids below are placeholders: set them to the
-# tags on the plates. A tray's role follows its tag, never its colour.
+# Read by shalemaro.config. A tray's role follows its tag, never its colour.
+# The plates carry tag36h11 ids 0, 1 and 2 ("PLATE #0..#2"): 1 is on the
+# green plate, 2 on the orange one, 0 is a spare.
 
 [cell]
 tag_family = "tag36h11"
-tag_size_m = 0.05
+tag_size_m = 0.0475   # printed size, about 47.5 mm: measure with a ruler
 
 [[station]]
 id = "pick_area"
@@ -33,7 +34,7 @@ role = "good_tray"
 label = "Good tray"
 locator = "tag"
 camera = "overhead"
-tag = 3
+tag = 1
 
 [[station]]
 id = "bad"
@@ -41,7 +42,7 @@ role = "bad_tray"
 label = "Bad tray"
 locator = "tag"
 camera = "overhead"
-tag = 7
+tag = 2
 
 [[station]]
 id = "home"
@@ -49,6 +50,16 @@ role = "home"
 label = "Home"
 locator = "taught"
 camera = "overhead"
+
+# The spare plate as a third tray, for example for review:
+# [[station]]
+# id = "review"
+# role = "defect_tray"
+# label = "Review"
+# locator = "tag"
+# camera = "overhead"
+# tag = 0
+# defect_type = "review"
 
 # A tray per defect type, when the kickoff rules route by type:
 # [[station]]
@@ -59,6 +70,39 @@ camera = "overhead"
 # camera = "overhead"
 # tag = 9
 # defect_type = "missing_stud"
+
+[cameras.overhead]
+serial = "243622060230"
+
+# Read the real values with `rs-enumerate-devices -c` while the camera is
+# free. Without this table the nominal D415 640x480 values are used.
+# [cameras.overhead.intrinsics]
+# fx = 613.0
+# fy = 613.0
+# cx = 320.0
+# cy = 240.0
+# width = 640
+# height = 480
+
+[pick_area]
+# The black tape square defines world: origin at the interior corner
+# nearest the robot base (base_px), x along the edge to the next corner
+# clockwise on screen, z up. Pixels are for the recorded camera pose.
+base_px = [250, 190]
+# Fallbacks when the tape contour is not found (the arm covers it).
+corners_px = [[313, 211], [428, 147], [500, 207], [379, 282]]
+# Outside tape corners, as in documentation/setup.md (depth extraction).
+outer_corners_px = [[286, 205], [427, 128], [530, 208], [380, 303]]
+plane_z_m = 0.0
+# Empty-table depth from `depth_replay reference`, in the data folder.
+depth_reference = "depth/extraction/tape-reference.npz"
+# Where the pick demos reached, in world metres; default the whole area.
+# demo_polygon_world = [[0.02, 0.02], [0.18, 0.02], [0.18, 0.12]]
+
+[calibration]
+# The tag on the gripper, if one is added, for hand-eye and the live
+# gripper pose. Without it, hand-eye touches the 4 tape corners.
+# gripper_tag = 3
 
 [rules]
 unsure_band = 0.05
