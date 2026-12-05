@@ -123,6 +123,30 @@ F1 and accuracy are the same on CPU, GPU and NPU:
 - The normalisation is baked into the IR, so only clipped 0..1 scores
   come out. Threshold tuning on external data needs the raw score
 
+Retrained red_short (gripper, PatchCore, default Anomalib setup, fit on
+the station CPU) with `shalemaro.detect.train_mixed`. Quad Core test is
+good cycles 25 and 31 plus defect cycles 4 and 15, never trained on.
+Anomalib moves half of each test set into validation (threshold and
+normalisation), so about half is scored. AUROC is threshold free; F1 uses
+the threshold from our own validation half:
+
+| Trained on (images) | Test | Scored | AUROC | F1 | Median good / bad | Fit |
+|---|---|---|---|---|---|---|
+| ours (45) | ours, fake | 6 | 0.778 | 0.800 | 0.00 / 0.77 | 137 s |
+| ours (45) | quadcore, real | 182 | 0.437 | 0.531 | 0.60 / 0.59 | 137 s |
+| ours + quadcore 11, 18 (188) | ours, fake | 6 | 0.778 | 0.800 | 0.08 / 0.62 | 758 s |
+| ours + quadcore 11, 18 (188) | quadcore, real | 110 | 0.862 | 0.696 | 0.06 / 0.52 | 758 s |
+| quadcore 11, 18 (143) | ours, fake | 6 | 0.778 | 0.800 | 0.32 / 0.73 | 375 s |
+| quadcore 11, 18 (143) | quadcore, real | 110 | 0.903 | 0.642 | 0.00 / 0.50 | 375 s |
+
+- PatchCore does catch real marks once it has good images from the same
+  camera and light: AUROC 0.44 -> 0.86 (mixed) or 0.90 (theirs only)
+- Adding their images did not lower the score on our fake defects; our
+  test set (10 crops, 6 scored) is too small to show more
+- For the demo: record more good crops under the demo light, rather than
+  tuning the threshold
+- Fit times were taken with the station busy (load about 18)
+
 ## Defect type
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
