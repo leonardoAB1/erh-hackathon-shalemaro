@@ -80,6 +80,15 @@ export function modelByName(metrics, name) {
   return (metrics?.models ?? []).find((m) => m.model === name)
 }
 
+// Anomalib model names the detector may report under, besides "detect".
+const DETECT_NAMES = ['detect', 'patchcore', 'padim', 'efficient', 'fastflow',
+  'stfpm', 'dinomaly', 'anomalib']
+
+export function detectModel(metrics) {
+  return (metrics?.models ?? []).find((m) =>
+    DETECT_NAMES.some((name) => m.model.toLowerCase().includes(name)))
+}
+
 export function maxTemp(metrics) {
   const temps = Object.values(metrics?.temps_c ?? {})
   return temps.length ? Math.max(...temps) : null

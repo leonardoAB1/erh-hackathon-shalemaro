@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlarmsTab } from './alarms.jsx'
 import { CameraColumn } from './cameras.jsx'
 import {
-  activeAlarms, DeviceChip, fmt, maxTemp, modelByName, Ne107,
+  activeAlarms, detectModel, DeviceChip, fmt, maxTemp, modelByName, Ne107,
   PriorityShape,
 } from './common.jsx'
 import { useHmi } from './connection.js'
@@ -126,8 +126,12 @@ function Kpi({ label, value, detail }) {
   )
 }
 
-function KpiStrip({ metrics }) {
-  const detect = modelByName(metrics, 'detect')
+function KpiStrip({ metrics, snapshot }) {
+  // Without a detector entry in the metrics, use the last inspect step.
+  const inspect = snapshot?.steps?.find((s) => s.step === 'inspect')
+  const detect = detectModel(metrics) ?? (inspect?.latency_ms != null
+    ? { last_ms: inspect.latency_ms, device: inspect.device, precision: '' }
+    : null)
   const pick = modelByName(metrics, 'pick')
   return (
     <footer className="kpi-strip" aria-label="Key figures">
@@ -197,7 +201,7 @@ export default function App() {
         </section>
         <CameraColumn hmi={hmi} focus={focus} setFocus={setFocus} />
       </main>
-      <KpiStrip metrics={hmi.metrics} />
+      <KpiStrip metrics={hmi.metrics} snapshot={snapshot} />
     </div>
   )
 }

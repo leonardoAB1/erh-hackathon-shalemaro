@@ -6,16 +6,18 @@ the bottom. Vite + React, icons from Lucide.
 
 ## Run
 
-From `code/`, until the `hmi-web` pixi feature lands (PR #66):
+From `code/`:
 
 ```
-cd shalemaro/hmi/web
-pixi exec --spec nodejs --spec pnpm -- pnpm install
+pixi run -e hmi-web hmi-build      # builds dist/, served by the server
+pixi run -e hmi hmi --fake         # then open http://localhost:8000
+```
+
+For live editing, in `code/shalemaro/hmi/web`:
+
+```
 pixi exec --spec nodejs --spec pnpm -- pnpm dev
 ```
-
-On the station: `pixi run -e hmi-web hmi-build`, then the HMI server
-serves `dist/`.
 
 - Open `http://localhost:5173/?mock=1` to run without the server. The
   mock (`src/mock.js`) walks blocks through every station, with a
