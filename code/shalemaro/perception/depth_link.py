@@ -35,8 +35,11 @@ import numpy as np
 from shalemaro.perception.depth_recorder import EVENTS_FILE, depth_dir
 
 NS = 1_000_000_000
-# An episode matches a recording when their lengths differ by at most this.
-LENGTH_TOLERANCE_S = 1.0
+# Studio sends the save event 1 to 3 s after an episode's last frame, so a
+# recording runs longer than its episode by up to MAX_SAVE_DELAY_S, and
+# shorter by at most LENGTH_TOLERANCE_S.
+MAX_SAVE_DELAY_S = 4.0
+LENGTH_TOLERANCE_S = 0.5
 WATCH_INTERVAL_S = 20.0
 SESSIONS_WS = "ws://localhost:7860/api/runtime/sessions/ws"
 SESSIONS_TIMEOUT_S = 5.0
@@ -75,6 +78,12 @@ def saved_episodes(events: list[dict]) -> list[SavedEpisode]:
                 )
             start = None
     return saved
+
+
+def is_same_episode(episode_s: float, recorded_s: float) -> bool:
+    """Whether a recording of recorded_s seconds holds this episode."""
+    extra_s = recorded_s - episode_s
+    return -LENGTH_TOLERANCE_S <= extra_s <= MAX_SAVE_DELAY_S
 
 
 def is_linked(path: Path, episode: SavedEpisode) -> bool:
@@ -142,7 +151,7 @@ def link(data_dir: Path) -> None:
             if serials and all(done):
                 continue
             seconds = lengths[index] / episode.fps
-            if abs(seconds - episode.seconds) > LENGTH_TOLERANCE_S:
+            if not is_same_episode(seconds, episode.seconds):
                 print(
                     f"{episode.dataset} episode {index}: {seconds:.1f} s in "
                     f"the dataset, {episode.seconds:.1f} s recorded, skipped"
