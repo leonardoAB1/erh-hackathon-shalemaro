@@ -1,8 +1,17 @@
-"""Auto hand-eye: where the robot base sits in the world.
+"""Hand-eye: where the robot base sits in the world.
 
-At about 10 arm poses, the gripper tag's centre is known twice: in
-``base`` from forward kinematics, and in ``world`` from the overhead
-camera. Kabsch over those pairs gives ``T_world_base``; no touch points.
+Kabsch over pairs of the same point known in ``base`` (forward
+kinematics) and in ``world`` gives ``T_world_base``. Two ways to get the
+pairs; this module only solves, it never moves the arm:
+
+- **Gripper tag** (optional, when the gripper carries a tag): at about 10
+  arm poses, the tag centre from FK and as seen by the overhead camera.
+- **Tape corners** (no gripper tag): a person jogs the gripper tip onto
+  the 4 interior tape corners, in ``PickArea.corners_world`` order (first
+  the corner nearest the robot base, the world origin, then clockwise as
+  seen from the overhead camera), and reads FK at each. See
+  ``calibrate_from_corners``.
+
 The result, with the camera pose used, is saved as ``calibration.json``
 in the data folder (``SHALEMARO_DATA_DIR``), never in git.
 """
@@ -28,6 +37,7 @@ CALIBRATION_FILE = "calibration.json"
 CALIBRATION_VERSION = 1
 MIN_HAND_EYE_PAIRS = 4
 """Kabsch needs 3; one more gives a residual that means something."""
+TAPE_CORNERS = 4
 
 
 @dataclass
@@ -41,8 +51,7 @@ class Calibration:
     """Last good camera pose per camera, used when no workspace tag is
     seen at Survey."""
     world_source: str = ""
-    """What defined world when this was solved: workspace_tags or
-    pick_area."""
+    """Where the pairs came from: gripper_tag or tape_corners."""
     created_unix: float = 0.0
 
 
@@ -84,6 +93,37 @@ def calibrate(
         world_source=world_source,
         created_unix=time.time(),
     )
+
+
+def calibrate_from_corners(
+    tip_points_base: ArrayLike,
+    corners_world: ArrayLike,
+    *,
+    T_world_cam: dict[str, Transform] | None = None,
+) -> Calibration:
+    """Hand-eye from the gripper tip touched to the 4 tape corners.
+
+    ``tip_points_base`` are the FK tip positions, in the order of
+    ``corners_world`` (``PickArea.corners_world`` from a survey with
+    depth, already in world).
+    """
+    tips = np.asarray(tip_points_base, dtype=float).reshape(-1, 3)
+    corners = np.asarray(corners_world, dtype=float).reshape(-1, 3)
+    if len(tips) != TAPE_CORNERS or len(corners) != TAPE_CORNERS:
+        raise ValueError("touch each of the 4 tape corners once")
+    return calibrate(
+        tips, corners, T_world_cam=T_world_cam, world_source="tape_corners"
+    )
+
+
+def with_camera(
+    calibration: Calibration | None, camera: str, T_world_cam: Transform
+) -> Calibration:
+    """The calibration with this camera's latest pose, for the Survey's
+    fallback when the square is not seen."""
+    updated = calibration or Calibration(created_unix=time.time())
+    updated.T_world_cam[camera] = np.asarray(T_world_cam, dtype=float)
+    return updated
 
 
 def calibration_path() -> Path:

@@ -9,6 +9,7 @@ cv2 = pytest.importorskip("cv2")
 
 from shalemaro.config import load  # noqa: E402
 from shalemaro.contracts import Pose  # noqa: E402
+from shalemaro.perception import handeye  # noqa: E402
 from shalemaro.perception.blocks import find_blocks  # noqa: E402
 from shalemaro.perception.frames import (  # noqa: E402
     apply,
@@ -202,29 +203,71 @@ def test_depth_blocks_split_touching_colors() -> None:
 
 def test_survey_reports_tray_tags_area_and_blocks_in_world() -> None:
     config = load()
-    config.raw["workspace"] = {"tags": [{"id": 0, "x": 0.1, "y": 0.1}]}
+    config.raw["pick_area"] = {}
     config.tag_size_m = TAG_SIZE_M
     good = next(s for s in config.stations if s.id == "good")
     image = blank()
     corners = draw_square(image)
     cx, cy = corners.mean(axis=0)
     draw_brick(image, (cx, cy), (32, 16), 0.0, "pink")
-    paste_tag(image, 0, make_transform(None, (0.1, 0.1, 0.0)))
     tray = Pose("world", 0.12, -0.1, 0.0, yaw=0.5)
     paste_tag(image, good.tag, pose_to_matrix(tray))
-    result = analyse_frame(image, None, K, config)
-    assert result.world_source == "workspace_tags"
+    depth = np.full((HEIGHT, WIDTH), int(CAMERA_HEIGHT_M * 1000), np.uint16)
+    result = analyse_frame(image, depth, K, config)
+    assert result.world_source == "pick_area"
+    # World sits on the first interior corner (image top left here, no
+    # base_px): scene (-0.1, 0.13), x and y along the scene's.
+    origin_x = SQUARE_CENTER[0] - SQUARE_INNER_M / 2
+    origin_y = SQUARE_CENTER[1] + SQUARE_INNER_M / 2
     survey = result.survey
     assert list(survey.tags) == [good.tag]
     seen = survey.tags[good.tag]
-    assert (seen.x, seen.y) == (
-        pytest.approx(0.12, abs=0.004),
-        pytest.approx(-0.1, abs=0.004),
+    assert (seen.x, seen.y, seen.z) == (
+        pytest.approx(0.12 - origin_x, abs=0.004),
+        pytest.approx(-0.1 - origin_y, abs=0.004),
+        pytest.approx(0.0, abs=0.003),
     )
     assert seen.yaw == pytest.approx(0.5, abs=0.03)
-    assert survey.pick_area.x == pytest.approx(SQUARE_CENTER[0], abs=0.004)
+    assert survey.pick_area.x == pytest.approx(SQUARE_INNER_M / 2, abs=0.004)
+    assert survey.pick_area.y == pytest.approx(-SQUARE_INNER_M / 2, abs=0.004)
+    assert survey.pick_area.yaw == pytest.approx(0.0, abs=0.02)
     assert [b.brick for b in survey.blocks] == ["pink_long"]
-    assert survey_frame(image, None, K, config) == survey
+    assert survey_frame(image, depth, K, config) == survey
     overlay = draw_overlay(image, result)
     assert overlay.shape == image.shape
     assert not np.array_equal(overlay, image)
+
+
+def test_survey_falls_back_to_the_saved_camera_pose() -> None:
+    config = load()
+    config.raw["pick_area"] = {}
+    image = blank()
+    draw_square(image)
+    calibration = handeye.with_camera(None, "overhead", T_WORLD_CAM)
+    result = analyse_frame(image, None, K, config, calibration)
+    assert result.world_source == "calibration"
+    assert result.pick_area.pose.x == pytest.approx(SQUARE_CENTER[0], abs=0.003)
+    bare = analyse_frame(image, None, K, config)
+    assert bare.world_source == "camera"
+    assert bare.frame == "cam_overhead"
+
+
+def test_base_px_picks_the_origin_corner_and_corner_hand_eye() -> None:
+    image = blank()
+    expected = draw_square(image)
+    bottom_left = expected[3]
+    area = locate_pick_area(
+        image,
+        K,
+        T_world_cam=T_WORLD_CAM,
+        config={"base_px": (bottom_left + (-30, 20)).tolist()},
+    )
+    assert np.abs(area.corners_px[0] - bottom_left).max() < 3
+    # Tip touched at each corner, in a base frame turned and shifted.
+    T_world_base = make_transform(
+        cv2.Rodrigues(np.array([0, 0, 0.7]))[0], (0.3, -0.2, 0.01)
+    )
+    tips = apply(invert(T_world_base), area.corners_world)
+    result = handeye.calibrate_from_corners(tips, area.corners_world)
+    assert np.allclose(result.T_world_base, T_world_base, atol=1e-6)
+    assert result.world_source == "tape_corners"
