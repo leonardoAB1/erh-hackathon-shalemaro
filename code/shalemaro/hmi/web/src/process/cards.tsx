@@ -8,7 +8,7 @@ import type { Hmi } from '../connection'
 import { allowed, STEP_WORDS } from '../fsm'
 import { cn } from '../lib/cn'
 import { cycleRows } from '../lib/cycle'
-import { brickColour, clock, fmt, toWall } from '../lib/format'
+import { clock, fmt, toWall } from '../lib/format'
 import type { Snapshot, Verdict } from '../types'
 
 const VERDICTS: Record<Verdict, { icon: typeof CircleCheck, word: string,
@@ -17,7 +17,6 @@ const VERDICTS: Record<Verdict, { icon: typeof CircleCheck, word: string,
   bad: { icon: CircleX, word: 'Bad', colour: 'text-bad' },
   unsure: { icon: CircleHelp, word: 'Unsure', colour: 'text-warn' },
 }
-const SCORE_SCALE = 1
 const EVENTS_SHOWN = 12
 const HIDDEN_EVENTS = ['step_started']
 
@@ -52,98 +51,55 @@ export function QuestionCard({ snapshot, send }: {
   )
 }
 
-export function BlockCard({ snapshot }: { snapshot: Snapshot }) {
-  const block = snapshot.block
-  const score = block?.score
-  const threshold = block?.threshold
-  const scale = Math.max(SCORE_SCALE, score ?? 0, threshold ?? 0)
-  const verdict = block?.verdict ? VERDICTS[block.verdict] : null
-  const Icon = verdict?.icon
-  return (
-    <Card title={block ? `Block ${block.index}` : 'Block'}
-      className="short:p-3">
-      <div className="flex items-center gap-2">
-        <span className="h-3.5 w-5 rounded-sm border border-black/20"
-          style={{ background: brickColour(block?.brick) }} aria-hidden />
-        <span className="truncate font-mono text-base font-semibold">
-          {block?.brick ?? '-'}
-        </span>
-      </div>
-      <div className="mt-3 flex items-center gap-2 text-sm short:mt-2">
-        <span className="text-mute">Score</span>
-        <div className="relative h-2 flex-1 rounded bg-line" role="meter"
-          aria-label={`Score ${fmt(score, 2)} of limit ${fmt(threshold, 2)}`}
-          aria-valuemin={0} aria-valuemax={scale}
-          aria-valuenow={score ?? undefined}>
-          {score != null && (
-            <div className="h-full rounded bg-draw-fill transition-[width]"
-              style={{ width: `${(score / scale) * 100}%` }} />
-          )}
-          {threshold != null && (
-            <div className="absolute -top-1 -bottom-1 w-0.5 bg-accent"
-              style={{ left: `${(threshold / scale) * 100}%` }} />
-          )}
-        </div>
-        <span className="font-mono tabular-nums">
-          {fmt(score, 2)} / {fmt(threshold, 2)}
-        </span>
-      </div>
-      <div className={cn('mt-3 flex items-center gap-2 text-xl font-bold',
-        verdict?.colour ?? 'text-mute')}>
-        {Icon && <Icon size={22} aria-hidden />}
-        {verdict?.word ?? 'No verdict yet'}
-        {block?.defect_type && (
-          <span className="font-mono text-sm font-normal text-ink">
-            {block.defect_type}
-          </span>
-        )}
-      </div>
-    </Card>
-  )
-}
-
-export function CycleSteps({ snapshot }: { snapshot: Snapshot }) {
+/** The cycle's steps as one row, for the arm strip: a mark per step,
+ * then its time and device once it ran. */
+export function StepTrack({ snapshot }: { snapshot: Snapshot }) {
   const rows = cycleRows(snapshot)
   return (
-    <Card title="Cycle steps" className="overflow-hidden short:p-3">
-      <ol className={cn('steps-list @container -mx-2 grid min-h-0',
-        'grid-flow-col')}>
-        {rows.map(({ step, status, view }) => {
-          const active = status === 'active' || status === 'held'
-          return (
-            <li key={step} className={cn(
-              'flex shrink-0 items-center gap-2 rounded px-2 text-sm',
-              active && 'bg-accent-tint font-bold',
-              status === 'upcoming' && 'text-mute',
-            )}>
+    <ol className="grid min-w-0 flex-1 gap-x-1" aria-label="Cycle steps"
+      style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>
+      {rows.map(({ step, status, view }) => {
+        const active = status === 'active' || status === 'held'
+        return (
+          <li key={step} className={cn(
+            'flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-sm',
+            active ? 'border-accent' : status === 'done' ? 'border-draw'
+              : 'border-line',
+            status === 'upcoming' && 'text-mute',
+          )}>
+            <span className={cn('flex min-h-8 items-start gap-1',
+              'compact:min-h-0', active && 'font-bold')}>
               {status === 'done' && (
-                <Check size={14} className="text-ok" aria-label="Done" />
+                <Check size={14} className="mt-px shrink-0 text-ok"
+                  aria-label="Done" />
               )}
               {active && (
-                <Play size={14} fill="currentColor" className="text-accent"
-                  aria-label="Running" />
+                <Play size={14} fill="currentColor"
+                  className="shrink-0 text-accent" aria-label="Running" />
               )}
               {!active && status !== 'done' && (
-                <Circle size={14} aria-label="Next" />
+                <Circle size={14} className="shrink-0" aria-label="Next" />
               )}
-              <span className="flex-1 truncate">{STEP_WORDS[step]}</span>
-              {view?.note && (
-                <span className="truncate text-xs text-warn">
-                  {view.note}
-                </span>
-              )}
+              <span className="leading-4 break-words">
+                {STEP_WORDS[step]}
+              </span>
+            </span>
+            <span className={cn('flex h-4 items-center gap-1 text-xs',
+              'text-mute tabular-nums compact:hidden')}>
               {view?.latency_ms != null && (
-                <span className={cn('text-xs text-mute tabular-nums',
-                  '@max-[30rem]:hidden')}>
+                <span className="truncate">
                   {fmt(view.latency_ms, view.latency_ms < 10 ? 1 : 0, ' ms')}
                 </span>
               )}
               <DeviceChip device={view?.device} />
-            </li>
-          )
-        })}
-      </ol>
-    </Card>
+            </span>
+            {view?.note && (
+              <span className="truncate text-xs text-warn">{view.note}</span>
+            )}
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
@@ -156,7 +112,8 @@ export function EventsCard({ snapshot, receivedMs }: {
     .filter((e) => all || !HIDDEN_EVENTS.includes(e.kind))
     .slice(-EVENTS_SHOWN).reverse()
   return (
-    <Card title="Last events" className="overflow-hidden short:p-3" action={
+    <Card title="Last events" className={cn('overflow-hidden rounded-[3px]',
+      'border-line-strong px-3 pt-2 pb-3')} small action={
       <button type="button" onClick={() => setAll(!all)}
         aria-pressed={all}
         className="inline-flex cursor-pointer items-center gap-1 text-xs text-mute hover:text-ink">
@@ -165,12 +122,13 @@ export function EventsCard({ snapshot, receivedMs }: {
           className={cn(all && 'rotate-180')} />
       </button>
     }>
-      <ol className="flex min-h-0 flex-col gap-1 overflow-hidden">
+      <ol className="events-list grid min-h-0 gap-x-6 overflow-hidden">
         {events.map((e, i) => {
           const warn = e.kind === 'fallback' || e.kind === 'step_failed'
           return (
             <li key={`${e.time}-${i}`} className={cn(
-              'flex items-center gap-2 text-sm short:nth-[n+5]:hidden',
+              'flex min-w-0 items-center gap-2 text-sm',
+              'short:nth-[n+10]:hidden',
               warn && 'text-warn',
             )}>
               <span className="font-mono text-xs text-mute">

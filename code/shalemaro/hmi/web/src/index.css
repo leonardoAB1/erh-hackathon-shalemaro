@@ -2,6 +2,8 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 @custom-variant short (@media (max-height: 900px));
+/* The compact deck: 1366 class laptops and low windows. */
+@custom-variant compact (@media (max-width: 1500px), (max-height: 820px));
 
 /* ISA-101: neutral greys, one calm accent for selection and primary
    actions, saturated colour only for states and alarms. */
@@ -104,40 +106,20 @@ body {
   }
 }
 
-/* Station tiles: the drawing shrinks on low screens, then the setpoint and
-   the strategy line give way, in that order. */
-:root {
-  --draw-h: 56px;
+/* Deck schematics: thin strokes that keep their width at any size. */
+.schematic * {
+  vector-effect: non-scaling-stroke;
 }
 
-@media (max-height: 940px) {
-  :root {
-    --draw-h: 48px;
-  }
-
-  .setpoint {
-    display: none;
-  }
-}
-
-@media (max-height: 820px) {
-  :root {
-    --draw-h: 36px;
-  }
-
-  .strategy {
-    display: none !important;
-  }
-}
-
-/* The cycle checklist: one column, two on short screens. */
-.steps-list {
-  grid-template-rows: repeat(10, 22px);
+/* Last events: newest first, down then across, never a cut row. */
+.events-list {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(4, 22px);
 }
 
 @media (max-height: 900px) {
-  .steps-list {
-    grid-template-rows: repeat(5, 20px);
-    column-gap: 0.5rem;
+  .events-list {
+    grid-template-rows: repeat(3, 20px);
   }
 }

@@ -1,6 +1,5 @@
 import type { Snapshot, Station, StepView } from '../types'
 
-const GRASP_TRIES = 3
 const NEAR_LIMIT = 0.05
 const HOLDING: string[] = ['check_grasp', 'identify', 'inspect', 'decide',
   'ask', 'place']
@@ -22,36 +21,6 @@ export function skillWord(view?: StepView): string {
     return view?.strategy === 'vision' ? 'Vision' : ''
   }
   return SKILL_WORDS[view.skill] ?? view.skill.replace(/_/g, ' ')
-}
-
-/** One big value per tile, with its setpoint where one exists. */
-export function tileValue(station: Station, snapshot: Snapshot): {
-  value: string
-  setpoint?: string
-} {
-  const block = snapshot.block
-  switch (station.role) {
-    case 'pick_area':
-    case 'input_tray':
-      return { value: `${station.count} left` }
-    case 'gripper': {
-      const tries = block?.grasp_attempts ?? 0
-      return tries
-        ? { value: `Try ${tries}`, setpoint: `of ${GRASP_TRIES}` }
-        : { value: '-' }
-    }
-    case 'inspect':
-      if (block?.score != null) {
-        return { value: block.score.toFixed(2),
-          setpoint: `/ ${block.threshold?.toFixed(2) ?? '-'}` }
-      }
-      return { value: '-' }
-    case 'home':
-      return { value: snapshot.step && !['home', 'log']
-        .includes(snapshot.step) ? 'Away' : 'At rest' }
-    default:
-      return { value: `${station.count} placed` }
-  }
 }
 
 export function stateWord(station: Station, snapshot: Snapshot,

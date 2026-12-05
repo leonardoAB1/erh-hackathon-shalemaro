@@ -8,9 +8,11 @@ import { SCREEN_WORDS } from '../fsm'
 import { cn } from '../lib/cn'
 import type { Health, Priority, RunState } from '../types'
 
-export function Card({ title, action, className, children }: {
+export function Card({ title, action, className, children, small }: {
   title?: ReactNode
   action?: ReactNode
+  /** A deck-style title: small, semibold, muted. */
+  small?: boolean
   className?: string
   children: ReactNode
 }) {
@@ -20,8 +22,10 @@ export function Card({ title, action, className, children }: {
       className,
     )}>
       {(title || action) && (
-        <header className="mb-3 flex items-center justify-between gap-3 short:mb-2">
-          <h2 className="text-base font-bold">{title}</h2>
+        <header className={cn('flex items-center justify-between gap-3',
+          small ? 'mb-1' : 'mb-3 short:mb-2')}>
+          <h2 className={small ? 'text-xs font-semibold text-mute'
+            : 'text-base font-bold'}>{title}</h2>
           {action}
         </header>
       )}
@@ -96,23 +100,6 @@ export function DeviceChip({ device }: { device?: string | null }) {
       'leading-4 font-semibold text-ink',
     )}>
       {device}
-    </span>
-  )
-}
-
-/** Amber or red only, for deviations. */
-export function Badge({ tone, children }: {
-  tone: 'warn' | 'bad'
-  children: ReactNode
-}) {
-  return (
-    <span className={cn(
-      'inline-flex items-center gap-1 rounded px-1.5 text-xs font-semibold',
-      'leading-5 whitespace-nowrap',
-      tone === 'warn' ? 'bg-warn-tint text-warn' : 'bg-bad-tint text-bad',
-    )}>
-      <TriangleAlert size={12} aria-hidden />
-      {children}
     </span>
   )
 }

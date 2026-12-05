@@ -39,19 +39,6 @@ export function activeView(snapshot: Snapshot): StepView | undefined {
     ?? snapshot.steps.find((v) => v.status === 'active')
 }
 
-/** The station the block is at now, and the one it came from. */
-export function activeEdge(snapshot: Snapshot): {
-  from?: string
-  to?: string
-} {
-  const view = activeView(snapshot)
-  if (!view) return {}
-  const index = snapshot.steps.indexOf(view)
-  const before = snapshot.steps.slice(0, index).reverse()
-    .find((v) => v.station_id && v.station_id !== view.station_id)
-  return { from: before?.station_id, to: view.station_id }
-}
-
 /** Seconds since this cycle's survey started, from the events. */
 export function elapsed(snapshot: Snapshot): number | null {
   const start = [...snapshot.events].reverse().find((e) =>
