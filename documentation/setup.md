@@ -207,6 +207,38 @@ It writes `depth/<dataset>/episode_<index>_<serial>.npz` with `depth`,
 mismatch is reported and skipped. While the recorder is attached, a camera
 stays open after Studio closes it.
 
+## Operator HMI
+
+One process runs the cycle state machine and serves the operator screen on
+http://localhost:8000: the station map, the three cameras as MJPEG and the
+performance panel. Ctrl+C sends an emergency stop.
+
+On a laptop, with no hardware (fake cell, cameras and metrics):
+
+```
+cd code
+pixi run hmi --fake
+pixi run hmi-build   # the web app, once; without it a placeholder page shows
+```
+
+On the station, with Studio's Python, which already has fastapi, uvicorn,
+opencv, openvino and Studio's camera transport:
+
+```
+scripts/hmi.sh            # real cell, once build_station is wired
+scripts/hmi.sh --fake     # fake cell on the station screen
+```
+
+- Cameras are extra readers of Studio's shared-memory streams: `overhead`
+  is RealSense 243622060230, `inspect` is RealSense 243622060154, `gripper`
+  is the USB camera Studio names by its index (`UVCCamera/10`). If the
+  index changes, override it in `code/station.toml`:
+  `[cameras]` `gripper = "physicalai/camera/UVCCamera/<index>/frame"`.
+  While the HMI is attached, a camera stays open after Studio closes it
+- Metrics come from the monitor folder: the newest `monitor-*.csv`,
+  `steps.csv`, `cycles.csv` and `trials*.csv`. Keep `pixi run monitor`
+  running (`scripts/studio.sh` does)
+
 ## Offline depth extraction
 
 Use the overhead depth recording and the RGB-depth alignment manifest. Build a
