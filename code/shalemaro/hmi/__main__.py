@@ -1,10 +1,13 @@
 """Run the operator HMI.
 
     pixi run hmi --fake                  # laptop, no hardware
+    pixi run hmi --fake --videos DIR     # same, with recorded clips
     scripts/hmi.sh                       # station, with Studio's Python
 
 Without ``--fake`` the cameras are Studio's shared-memory streams and the
-cell comes from ``build_station``. Ctrl+C sends an emergency stop.
+cell comes from ``build_station``. In fake mode the cameras loop
+``<videos>/<camera>.mp4`` where it exists (default ``data/videos``).
+Ctrl+C sends an emergency stop.
 """
 
 import argparse
@@ -29,6 +32,8 @@ from shalemaro.perception.cameras import (
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+DEFAULT_VIDEOS = DEFAULT_CONFIG.parents[1] / "data" / "videos"
+"""Recorded clips for fake mode, in the gitignored data folder."""
 CAMERAS_SECTION = "cameras"
 """Optional ``[cameras]`` table in station.toml: camera name to Studio
 service name, overriding ``perception.cameras.STUDIO_SERVICES``."""
@@ -77,6 +82,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument(
+        "--videos",
+        type=Path,
+        default=DEFAULT_VIDEOS,
+        help="fake mode: folder with overhead.mp4, inspect.mp4, gripper.mp4",
+    )
+    parser.add_argument(
         "--seed", type=int, default=None, help="fake mode random seed"
     )
     args = parser.parse_args()
@@ -89,7 +100,7 @@ def main() -> None:
 
         folder = Path(tempfile.mkdtemp(prefix="shalemaro-hmi-fake-"))
         orchestrator, _cell, metrics = build_fake(config, folder, args.seed)
-        cameras = fake_cameras()
+        cameras = fake_cameras(args.videos)
         extra = fake_devices
         print(f"Fake mode, logs in {folder}")
     else:
