@@ -57,9 +57,23 @@ OpenVINO.
 
 Software installed as part of the challenge: Physical AI Studio and Anomalib.
 
+## Organiser notes
+
+From the [ERH 2026 guide](https://github.com/open-edge-platform/physical-ai-studio/blob/erh2026/ERH2026.md):
+
+- Objects are tabletop items such as Duplo bricks; objects, defects and
+  sorting rules are announced at kickoff
+- Cameras: overhead, wrist and a second external camera
+- Studio trains ACT, SmolVLA and Pi0.5; VLA training runs on Modal GPUs, USD
+  100 credit per participant, jobs bill until stopped, 24 h limit per job
+- Anomaly models are small enough to train on the laptop's Intel GPU (XPU)
+- Judges want measured latency, power and temperature, not claims
+- Build in a way to stop the arm safely
+
 ## Links
 
-Shared by the organisers at kickoff:
+Setup steps and the full link list: [setup.md](setup.md). Shared by the
+organisers at kickoff:
 
 - [Physical AI Studio, `erh2026` branch](https://github.com/open-edge-platform/physical-ai-studio/tree/erh2026):
   the version for this event

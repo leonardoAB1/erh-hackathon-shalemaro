@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# One-command setup of the station laptop (Ubuntu 26.04): remote access, the
+# required challenge tools and this repo. Run it at the laptop from the repo
+# root: bash scripts/setup_station.sh
+# Safe to run again: every step skips what is already in place.
+set -euo pipefail
+
+STUDIO_DIR="${STUDIO_DIR:-$HOME/physical-ai-studio}"
+STUDIO_BRANCH="erh2026"
+STUDIO_REPO="https://github.com/open-edge-platform/physical-ai-studio.git"
+ANOMALIB_ENV="${ANOMALIB_ENV:-$HOME/anomalib-env}"
+NODE_MAJOR="24"
+NVM_VERSION="v0.40.3"
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+step() { printf '\n== %s\n' "$1"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+step "System packages (SSH, tmux, Physical AI Studio prerequisites)"
+sudo apt-get update -q
+sudo apt-get install -y -q openssh-server tmux git curl ffmpeg libgl1 \
+    libglib2.0-0 libusb-1.0-0 libusb-1.0-0-dev libclang-dev pkg-config \
+    build-essential g++
+sudo systemctl enable --now ssh
+
+step "No sleep, no suspend on lid close"
+sudo systemctl mask sleep.target suspend.target hibernate.target \
+    hybrid-sleep.target
+sudo mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n' \
+    | sudo tee /etc/systemd/logind.conf.d/no-lid-sleep.conf >/dev/null
+
+step "Serial, camera, USB and GPU access for $USER"
+for group in dialout video plugdev render; do
+    if getent group "$group" >/dev/null; then
+        sudo usermod -aG "$group" "$USER"
+    fi
+done
+
+step "Tailscale"
+if ! has tailscale; then
+    curl -fsSL https://tailscale.com/install.sh | sh
+fi
+
+step "uv, pixi, Node.js $NODE_MAJOR"
+if ! has uv; then
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+if ! has pixi; then
+    curl -fsSL https://pixi.sh/install.sh | bash
+fi
+export PATH="$HOME/.local/bin:$HOME/.pixi/bin:$PATH"
+export NVM_DIR="$HOME/.nvm"
+if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" \
+        | bash
+fi
+# shellcheck source=/dev/null
+. "$NVM_DIR/nvm.sh"
+nvm install "$NODE_MAJOR"
+
+step "Physical AI Studio ($STUDIO_BRANCH) in $STUDIO_DIR"
+if [ ! -d "$STUDIO_DIR/.git" ]; then
+    git clone --branch "$STUDIO_BRANCH" "$STUDIO_REPO" "$STUDIO_DIR"
+else
+    git -C "$STUDIO_DIR" fetch -q origin "$STUDIO_BRANCH"
+    git -C "$STUDIO_DIR" checkout -q "$STUDIO_BRANCH"
+    git -C "$STUDIO_DIR" pull -q --ff-only
+fi
+cd "$STUDIO_DIR/application/backend"
+[ -f .env ] || cp .env.example .env
+uv sync --extra xpu
+cd "$STUDIO_DIR/application/ui"
+npm install
+
+step "Anomalib with OpenVINO and XPU in $ANOMALIB_ENV"
+if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then
+    uv venv "$ANOMALIB_ENV"
+fi
+VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "anomalib[openvino,xpu]"
+
+step "This repo"
+cd "$REPO_DIR/code"
+pixi install
+
+step "Hardware check"
+echo "Arms (expect two):"
+ls /dev/ttyACM* 2>/dev/null || echo "  none found"
+echo "Cameras:"
+ls /dev/v4l/by-id/ 2>/dev/null || echo "  none found"
+"$ANOMALIB_ENV/bin/python" -c \
+    "import openvino as ov; print('OpenVINO devices:', ov.Core().available_devices)"
+
+cat <<MSG
+
+== Done. Still to do by hand (documentation/setup.md):
+  sudo systemctl restart systemd-logind   # lid setting
+  log out and in again                    # group access
+  sudo tailscale up                       # join the team tailnet
+  modal setup (as this user, see the guide) and the Hugging Face token
+  bash scripts/studio.sh                  # start Physical AI Studio
+MSG
