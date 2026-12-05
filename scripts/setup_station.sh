@@ -12,6 +12,7 @@ ANOMALIB_ENV="${ANOMALIB_ENV:-$HOME/anomalib-env}"
 NODE_MAJOR="24"
 NVM_VERSION="v0.40.3"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DATA_DIR="${SHALEMARO_DATA_DIR:-$HOME/shalemaro-data}"
 
 step() { printf '\n== %s\n' "$1"; }
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -109,6 +110,11 @@ else
 fi
 cd "$STUDIO_DIR/application/backend"
 [ -f .env ] || cp .env.example .env
+# All Studio data in the backed-up data folder (see documentation/setup.md).
+mkdir -p "$DATA_DIR/studio"
+if ! grep -q "^STORAGE_DIR=" .env; then
+    echo "STORAGE_DIR=$DATA_DIR/studio" >>.env
+fi
 uv sync --extra xpu
 cd "$STUDIO_DIR/application/ui"
 npm install
@@ -120,6 +126,9 @@ fi
 VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "anomalib[openvino,xpu]"
 
 step "This repo"
+if ! grep -q "SHALEMARO_DATA_DIR" "$HOME/.bashrc"; then
+    echo "export SHALEMARO_DATA_DIR=\"$DATA_DIR\"" >>"$HOME/.bashrc"
+fi
 cd "$REPO_DIR/code"
 pixi install
 
@@ -138,5 +147,6 @@ cat <<MSG
   sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
                                           # join the team tailnet as the station
   modal setup (as this user, see the guide) and the Hugging Face token
-  bash scripts/studio.sh                  # start Physical AI Studio
+  cd code && pixi run hf auth login       # HF write token, for the backup
+  bash scripts/studio.sh                  # start Studio, monitor, backup
 MSG
