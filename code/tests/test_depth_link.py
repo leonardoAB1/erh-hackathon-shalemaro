@@ -49,3 +49,19 @@ def test_recording_state_follows_last_event(tmp_path: Path) -> None:
         handle.write(json.dumps(event(9, False, 1)) + "\n")
     state._mtime_ns = -1
     assert not state.is_recording()
+
+
+def test_linked_file_must_belong_to_the_same_recording(tmp_path: Path) -> None:
+    import numpy as np
+
+    from shalemaro.perception.depth_link import SavedEpisode, is_linked
+
+    episode = SavedEpisode("d1", "pick-demos", 5 * NS, 9 * NS, 30)
+    path = tmp_path / "episode_028_1.npz"
+    assert not is_linked(path, episode)
+
+    np.savez(path, depth=np.zeros(1), episode_start_ns=np.int64(1 * NS))
+    assert not is_linked(path, episode)  # an older recording, re-link
+
+    np.savez(path, depth=np.zeros(1), episode_start_ns=np.int64(5 * NS))
+    assert is_linked(path, episode)
