@@ -110,3 +110,15 @@ def test_untaught_home_holds_with_the_reason() -> None:
     failures = [e for e in orchestrator.events if e.reason is FailReason.ERROR]
     assert failures and failures[0].step is Step.HOME
     assert DONE.state.value == "done"
+
+
+def test_camera_pose_saved_only_when_it_moves() -> None:
+    station = cell(20.0)
+    station._saved_cam = None
+    pose = np.eye(4)
+    assert station._moved(pose)
+    station._saved_cam = pose
+    assert not station._moved(pose)
+    moved = pose.copy()
+    moved[0, 3] = 0.01
+    assert station._moved(moved)

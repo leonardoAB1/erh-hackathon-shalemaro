@@ -47,6 +47,8 @@ DEPTH_RETRY_S = 2.0
 DEPTH_READ_TIMEOUT_S = 2.0
 SURVEY_FRESH_S = 1.0
 """A depth image older than this is not paired with the colour frame."""
+CAMERA_SAVE_SHIFT_M = 0.002
+"""Save the overhead camera pose when it moved more than this."""
 
 
 class StationError(RuntimeError):
@@ -184,6 +186,14 @@ class StationCell:
         self.calibration = handeye.load()
         self.reference = survey.load_depth_reference(config)
         self.last_result: Any = None
+        self._saved_cam: np.ndarray | None = None
+
+    def _moved(self, T_world_cam: np.ndarray) -> bool:
+        """The camera pose changed enough to be worth saving."""
+        if self._saved_cam is None:
+            return True
+        shift = np.linalg.norm(T_world_cam[:3, 3] - self._saved_cam[:3, 3])
+        return bool(shift > CAMERA_SAVE_SHIFT_M)
 
     def survey(self) -> Survey:
         from shalemaro.perception import handeye
@@ -212,6 +222,9 @@ class StationCell:
             self.calibration = handeye.with_camera(
                 calibration, "overhead", T_world_cam
             )
+            if self._moved(T_world_cam):
+                handeye.save(self.calibration)
+                self._saved_cam = T_world_cam
         return result.survey
 
     def holding_block(self) -> bool:
