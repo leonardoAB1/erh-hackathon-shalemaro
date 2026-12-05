@@ -147,6 +147,17 @@ the threshold from our own validation half:
   tuning the threshold
 - Fit times were taken with the station busy (load about 18)
 
+PatchCore training on the station's Intel GPU, 2026-12-05: the two steps
+of a fit (wide_resnet50 layer 2 and 3 features at 256x256, batch 8, then
+a greedy coreset of 10% with a 128-d projection) at the size of the mixed
+red_short run, 188 images and 192,512 patches, FP32, station idle. Run
+in Studio's venv (torch 2.15.0+xpu); `~/anomalib-env` has the CPU build:
+
+| Device | Features | Coreset | Total |
+|---|---|---|---|
+| GPU, Arc B390 (XPU) | 2.0 s | 48.1 s | 50 s |
+| CPU | 15.0 s | 237.6 s | 253 s |
+
 ## Defect type
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
