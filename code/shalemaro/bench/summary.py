@@ -9,14 +9,14 @@ Times are UTC. Without a window, everything logged so far counts.
 import argparse
 import csv
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from shalemaro.bench.paths import monitor_dir
 from shalemaro.bench.timing import STEPS_FILE
-from shalemaro.bench.trials import BAD, GOOD, TRIALS_FILE
+from shalemaro.bench.trials import BAD, GOOD, TRIALS_FILE, UNKNOWN_TYPE
 
 PACKAGE_DOMAIN = "package-0"
 P95 = 95
@@ -55,6 +55,8 @@ class Summary:
     blocks: int
     escape_rate_pct: float | None
     overkill_rate_pct: float | None
+    type_accuracy_pct: float | None
+    defect_pareto: list[tuple[str, int]]
     cycle_time_s: tuple[float, float] | None
     energy_j: float | None
     energy_per_block_j: float | None
@@ -66,15 +68,22 @@ class Summary:
 def summarise(
     folder: Path, since: datetime | None, until: datetime | None
 ) -> Summary:
+    trial_files = sorted(folder.glob(f"{Path(TRIALS_FILE).stem}*.csv"))
     trials = [
         r
-        for r in read_rows(folder / TRIALS_FILE)
+        for path in trial_files
+        for r in read_rows(path)
         if in_window(r["start_utc"], since, until)
     ]
     bad = [r for r in trials if r["truth"] == BAD]
     good = [r for r in trials if r["truth"] == GOOD]
     escapes = sum(r["bowl"] == GOOD for r in bad)
     overkills = sum(r["bowl"] == BAD for r in good)
+    typed = [r for r in bad if r.get("true_type") and r.get("predicted_type")]
+    type_hits = sum(r["true_type"] == r["predicted_type"] for r in typed)
+    pareto = Counter(
+        r["predicted_type"] for r in bad if r.get("predicted_type")
+    )
     cycles = [
         (parse_time(r["end_utc"]) - parse_time(r["start_utc"])).total_seconds()
         for r in trials
@@ -118,6 +127,8 @@ def summarise(
         blocks=len(trials),
         escape_rate_pct=PERCENT * escapes / len(bad) if bad else None,
         overkill_rate_pct=PERCENT * overkills / len(good) if good else None,
+        type_accuracy_pct=(PERCENT * type_hits / len(typed) if typed else None),
+        defect_pareto=pareto.most_common(),
         cycle_time_s=p50_p95(cycles) if cycles else None,
         energy_j=energy_j,
         energy_per_block_j=(
@@ -137,6 +148,10 @@ def print_summary(s: Summary) -> None:
     print(f"Blocks:            {s.blocks}")
     print(f"Escape rate:       {_fmt(s.escape_rate_pct, '%')}")
     print(f"Overkill rate:     {_fmt(s.overkill_rate_pct, '%')}")
+    print(f"Type accuracy:     {_fmt(s.type_accuracy_pct, '%')}")
+    for defect, count in s.defect_pareto:
+        marker = " (not a known type)" if defect == UNKNOWN_TYPE else ""
+        print(f"Defects {defect}: {count}{marker}")
     if s.cycle_time_s:
         p50, p95 = s.cycle_time_s
         print(f"Cycle time:        p50 {p50:.1f} s, p95 {p95:.1f} s")
