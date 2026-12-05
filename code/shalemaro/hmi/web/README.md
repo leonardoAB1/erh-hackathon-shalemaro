@@ -31,10 +31,14 @@ pixi exec --spec nodejs --spec pnpm -- pnpm dev
 
 - Status bar: machine, mode, block, alarms, devices (NE 107), STOP.
 - Rail: Process, Performance, Alarms.
-- Process: the work-area map of the cell as it lies, with a drawn tile per
-  station and the block token moving along the connectors; click a tile
+- Process: the stations as one joined group of drawn blocks in process
+  order (pick area, gripper, inspect, the trays stacked, home). The
+  active block is framed in teal and holds the block token, done blocks
+  show a check and the chosen tray lights after Decide. Click a block
   for its window (pose, tag binding, strategy, last attempts, camera).
   Under it: block, cycle steps and last events.
+- Run bar at the bottom: the only place for Pause, Start, One cycle,
+  Stop cycle and Reset.
 - Cameras on the right, the active station's camera outlined.
 
 ## Files
