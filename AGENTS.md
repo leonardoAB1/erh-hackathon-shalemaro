@@ -111,6 +111,26 @@ worktrees/         # git worktrees, gitignored
 - **No em dashes.** Use a regular hyphen (-) if a separator is needed. This applies to commit
   messages, PR descriptions, code comments, docstrings and docs
 
+## CI
+
+CI must never be what slows the team down.
+
+- CI installs only the `default` environment (Python, numpy, ruff, pytest) and finishes in under
+  a minute. Anomalib, OpenVINO, LeRobot, torch and other heavy libraries never go in `default`:
+  use the station's Physical AI Studio install, or a separate pixi feature that CI does not
+  install
+- Import heavy libraries inside the functions that use them. A test that needs one starts with
+  `pytest.importorskip("anomalib")`, so it runs on the station and skips in CI
+- Tests run offline in seconds: no cameras, no arm, no downloads, no GPU
+- Before pushing: `pixi run fmt && pixi run lint && pixi run test` in `code/`
+- `code/pixi.lock` is never merged by hand. On a conflict, take `main`'s version
+  (`git checkout origin/main -- code/pixi.lock`), run `pixi install` in `code/` and commit the
+  result
+- Use auto-merge to keep moving: `gh pr merge --auto --squash` merges the PR as soon as CI is
+  green
+- If CI is red close to the deadline, a collaborator may still merge (the ruleset lets them) and
+  fix it in the next PR. Never disable CI or the ruleset for that
+
 ## Git and PR workflow
 
 **Everything goes through pull requests.** No direct pushes to `main`, for anyone.

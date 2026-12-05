@@ -21,3 +21,7 @@
 *.safetensors binary
 *.npy binary
 *.npz binary
+
+# Generated lock: never hand-merge it. On a conflict take main's version and
+# run `pixi install` (see AGENTS.md)
+code/pixi.lock merge=binary linguist-language=YAML linguist-generated=true

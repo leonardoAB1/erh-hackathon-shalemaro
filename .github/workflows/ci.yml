@@ -1,5 +1,6 @@
 # Runs lint, format check and tests on every pull request and on main after
-# each merge.
+# each merge. Installs only the light default environment so a run stays
+# under a minute; the robot and ML libraries never run in CI.
 name: ci
 
 on:
@@ -11,22 +12,25 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run; runs on main always finish.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: code
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: prefix-dev/setup-pixi@v0.8.1
+      - uses: prefix-dev/setup-pixi@v0.11.2
         with:
           manifest-path: code/pyproject.toml
+          environments: default
           cache: true
 
       - name: Lint
