@@ -122,6 +122,7 @@ folder, `~/shalemaro-data` (`SHALEMARO_DATA_DIR`):
 - `studio/`: Physical AI Studio's datasets, models, snapshots and database
   (`STORAGE_DIR` in Studio's `.env`, set by `setup_station.sh`)
 - `monitor/`: the monitoring logs
+- `depth/<serial>/`: RealSense depth (see [Depth recording](#depth-recording))
 - `system/`: the system log (kernel, drivers, services), exported from the
   journal before each backup as `journal-<time>.log.gz` with only the
   entries since the previous export
@@ -149,6 +150,27 @@ SHALEMARO_DATA_DIR=~/shalemaro-data pixi run restore
 
 Back up right now, for example before a risky change:
 `pixi run backup --once`.
+
+## Depth recording
+
+Studio records colour only. The two RealSense cameras also measure depth, which
+the depth recorder saves next to Studio's recordings:
+
+- In Studio, the RealSense cameras (inspect camera, overhead cam) have their
+  output set to **both** (colour and depth)
+- `scripts/patch_studio_depth.py`, run by `setup_station.sh`, lets Studio's
+  camera publisher put the aligned depth into its frame transport. Studio
+  itself only reads colour. `--revert` restores the original
+- `scripts/studio.sh` starts `shalemaro.perception.depth_recorder` with
+  Studio's Python. Whenever Studio has a RealSense camera open, it saves depth
+  at 5 fps to `~/shalemaro-data/depth/<serial>/depth-<time>.npz`, one file per
+  minute: `depth` (uint16, millimetres, aligned to the colour image),
+  `monotonic_ns` (the station's monotonic clock, the same clock Studio stamps
+  frames with), `wall_ns`, `sequence`
+
+Match depth to an episode by time: Studio's frame timestamps and
+`monotonic_ns` come from the same clock. While the recorder is attached, a
+camera stays open after Studio closes it.
 
 ## Modal setup
 

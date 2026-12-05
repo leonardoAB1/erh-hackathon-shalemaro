@@ -119,6 +119,11 @@ uv sync --extra xpu
 cd "$STUDIO_DIR/application/ui"
 npm install
 
+# Studio records colour only; this lets its camera publisher send RealSense
+# depth for the depth recorder (see documentation/setup.md).
+"$STUDIO_DIR/application/backend/.venv/bin/python" \
+    "$REPO_DIR/scripts/patch_studio_depth.py"
+
 step "Anomalib with OpenVINO and XPU in $ANOMALIB_ENV"
 if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then
     uv venv "$ANOMALIB_ENV"
