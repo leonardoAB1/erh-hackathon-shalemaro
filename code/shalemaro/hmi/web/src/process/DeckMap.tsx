@@ -1,11 +1,15 @@
-// The cell as one deck: a single grid of flat tiles, sized roughly like
-// the real stations and laid out like the cell: pick area, gripper and
-// inspect, then the trays in front, and Home under all of them as a full
-// width strip, the base the arm leaves from to reach any station. Each
-// tile shows a live schematic of what it holds; the active tile is
-// framed, a tile with an alert turns amber. No lines, no moving token.
+// The cell as one deck: a single grid of flat tiles in process order.
+// Wide: pick area, gripper, inspect, then the trays stacked in one column
+// on the right (good, bad, defect), and Home under all of them as a full
+// width strip, the base the arm leaves from to reach any station. Narrow:
+// pick area, gripper and inspect, then the trays in a row, then Home.
+// Tiles move to their new place when the arrangement changes. Each tile
+// is a title, its station drawn from above filling the middle, and the
+// state under it; the Home strip is as high as its content. The active
+// tile is framed, a tile with an alert turns amber.
 import * as Popover from '@radix-ui/react-popover'
-import { type ReactNode, useRef } from 'react'
+import { motion } from 'framer-motion'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { DeviceChip } from '../components/ui'
 import type { Hmi } from '../connection'
 import { STEP_WORDS } from '../fsm'
@@ -14,27 +18,33 @@ import { activeView, stationSteps, TRAY_ROLES } from '../lib/cycle'
 import { fmt } from '../lib/format'
 import type { Snapshot, Station } from '../types'
 import {
-  armStation, GripperSchematic, PickSchematic, ScoreSchematic,
+  armStation, CameraSchematic, GripperSchematic, PickSchematic, ScoreBar,
   TravelBox, TraySchematic,
 } from './schematics'
 import { StepTrack } from './cards'
 import { StationWindow } from './StationWindow'
-import { deviation, skillWord, stateWord } from './words'
+import { deviation, isHolding, skillWord, stateWord } from './words'
 
 const GRASP_TRIES = 3
 /** Steps in which the chosen tray says it is next or being placed. */
 const SORTING = ['decide', 'ask', 'place']
 const TRAY_ORDER: Record<string, number> = {
-  bad_tray: 0,
-  defect_tray: 1,
-  good_tray: 2,
+  good_tray: 0,
+  bad_tray: 1,
+  defect_tray: 2,
 }
+/** A deck at least this much wider than high puts the trays in a column
+ * on the right of the process row. */
+const WIDE_ASPECT = 1.45
+/** Wide columns, in shares: pick area, gripper, inspect, trays. */
+const WIDE_SHARES = [3, 2, 2, 2]
+const TILE_MOVE_S = 0.35
 /** Middle row widths, in shares: the pick area is the widest station. */
 const PICK_SHARE = 2
 const GRIPPER_SHARE = 1
 const INSPECT_SHARE = 1
-/** Row heights, in shares: the stations, the trays, the Home strip. */
-const ARM_ROW = 0.65
+/** Row heights, in shares: the stations and the trays. The Home strip
+ * is as high as its content. */
 const MIDDLE_ROW = 1.25
 const TRAY_ROW = 1
 
@@ -44,7 +54,28 @@ function gcd(a: number, b: number): number {
   return b ? gcd(b, a % b) : a
 }
 
-/** grid-template-areas for the cell: every row spans the same columns. */
+/** grid-template-areas for a wide deck: the process row with the trays
+ * stacked on the right, Home under all of them. */
+function wideLayout(middle: Station[], trays: Station[], arm?: Station) {
+  const shares = middle.map((s) => (
+    s.role === 'gripper' ? WIDE_SHARES[1] ?? 1
+      : s.role === 'inspect' ? WIDE_SHARES[2] ?? 1 : WIDE_SHARES[0] ?? 1))
+  const trayShare = trays.length ? WIDE_SHARES[3] ?? 1 : 0
+  const cols = shares.reduce((a, b) => a + b, 0) + trayShare
+  const cells = (name: string, n: number) => Array<string>(n).fill(name)
+  const top = middle.flatMap((_, i) => cells(`m${i}`, shares[i] ?? 1))
+  const rows = Math.max(1, trays.length)
+  const areas = Array.from({ length: rows }, (_, r) =>
+    [...top, ...cells(`t${r}`, trayShare)].join(' '))
+  if (arm) areas.push(cells('arm', cols).join(' '))
+  const heights = [`repeat(${rows}, minmax(0, 1fr))`,
+    arm ? 'auto' : null]
+  return { areas: areas.map((r) => `"${r}"`).join(' '), cols,
+    rows: heights.filter(Boolean).join(' ') }
+}
+
+/** grid-template-areas for a narrow deck: every row spans the same
+ * columns. */
 function layout(middle: Station[], trays: Station[], arm?: Station) {
   const shares = middle.map((s) => (
     s.role === 'gripper' ? GRIPPER_SHARE
@@ -59,16 +90,16 @@ function layout(middle: Station[], trays: Station[], arm?: Station) {
     trays.length ? row(trays.map((_, i) => [`t${i}`, cols / per])) : null,
     arm ? row([['arm', cols]]) : null,
   ].filter(Boolean).map((r) => `"${r}"`).join(' ')
-  const rows = [MIDDLE_ROW, trays.length ? TRAY_ROW : null,
-    arm ? ARM_ROW : null]
-    .filter((r) => r != null).map((r) => `minmax(0, ${r}fr)`).join(' ')
+  const rows = [MIDDLE_ROW, trays.length ? TRAY_ROW : null]
+    .filter((r) => r != null).map((r) => `minmax(0, ${r}fr)`)
+    .concat(arm ? ['auto'] : []).join(' ')
   return { areas, cols, rows }
 }
 
 function Chip({ value, caption }: { value: ReactNode, caption: string }) {
   return (
     <span className={cn(
-      'flex min-w-16 shrink-0 flex-col items-center justify-center',
+      'flex min-w-16 shrink-0 flex-col items-center justify-center bg-card',
       'rounded-[3px] border-[3px] border-accent px-2 py-1 compact:min-w-12',
     )}>
       <span className="text-big font-bold tabular-nums compact:text-xl">
@@ -79,8 +110,47 @@ function Chip({ value, caption }: { value: ReactNode, caption: string }) {
   )
 }
 
+function TileFrame({ station, tone, area, selected, className, children }: {
+  station: Station
+  tone: Tone
+  area: string
+  selected: boolean
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <Popover.Trigger asChild>
+      <motion.button type="button" style={{ gridArea: area }}
+        layout layoutId={`tile-${station.id}`}
+        transition={{ layout: { duration: TILE_MOVE_S, ease: 'easeInOut' } }}
+        aria-label={`${station.label}. Open its window`}
+        className={cn(
+          'relative min-h-0 min-w-0 cursor-pointer rounded-[3px] border',
+          'border-line-strong bg-card px-3 pt-2 pb-2.5 text-left',
+          tone === 'active' && 'bg-accent-tint ring-2 ring-accent ring-inset',
+          tone === 'alert' && 'bg-warn-tint ring-2 ring-warn ring-inset',
+          selected && tone === 'plain' && 'border-ink',
+          className,
+        )}>
+        {children}
+      </motion.button>
+    </Popover.Trigger>
+  )
+}
+
+function Title({ children }: { children: ReactNode }) {
+  return (
+    <span className="truncate text-xs font-semibold text-mute">
+      {children}
+    </span>
+  )
+}
+
+/** A station tile: title, the drawing filling the middle, the state
+ * under it. The chip sits in the drawing's top right corner, or beside
+ * the drawing when the tile is broad. */
 function DeckTile({ station, title, tone, area, picture, lines, chip,
-  selected, wide, extra }: {
+  selected }: {
   station: Station
   title: string
   tone: Tone
@@ -89,47 +159,64 @@ function DeckTile({ station, title, tone, area, picture, lines, chip,
   lines: ReactNode[]
   chip?: ReactNode
   selected: boolean
-  /** Picture and state side by side, for the Home strip. */
-  wide?: boolean
-  /** More content after the state lines, in a wide tile. */
-  extra?: ReactNode
 }) {
   return (
-    <Popover.Trigger asChild>
-      <button type="button" style={{ gridArea: area }}
-        aria-label={`${station.label}. Open its window`}
-        className={cn(
-          'relative min-h-0 min-w-0 cursor-pointer rounded-[3px] border',
-          'border-line-strong bg-card text-left',
-          tone === 'active' && 'bg-accent-tint ring-2 ring-accent ring-inset',
-          tone === 'alert' && 'bg-warn-tint ring-2 ring-warn ring-inset',
-          selected && tone === 'plain' && 'border-ink',
-        )}>
-        <span className="absolute top-2 left-3 text-xs font-semibold text-mute">
-          {title}
+    <TileFrame station={station} tone={tone} area={area} selected={selected}
+      className="tile grid grid-rows-[auto_minmax(0,1fr)_auto] gap-1">
+      <Title>{title}</Title>
+      <span className="relative flex min-h-0 min-w-0 gap-3">
+        <span data-drawing-area
+          className={cn('draw flex min-h-0 min-w-0 flex-1 items-center',
+            'justify-center overflow-hidden')}>
+          {picture}
         </span>
-        <span className={cn('flex size-full min-h-0 items-center gap-4',
-          'px-4 pt-7 pb-3 compact:gap-3 compact:px-3 compact:pt-6',
-          'compact:pb-2')}>
-          <span className={cn('flex size-full min-h-0 min-w-0',
-            wide ? 'items-center gap-6' : 'flex-col items-center gap-1')}>
-            <span className={cn('flex min-h-0 items-center justify-center',
-              wide ? 'h-full' : 'w-full flex-1')}>
-              {picture}
-            </span>
-            <span className={cn('flex min-w-0 flex-col text-sm text-mute',
-              'compact:hidden', wide ? 'w-44 shrink-0'
-                : 'items-center text-center')}>
-              {lines.map((line, i) => (
-                <span key={i} className="max-w-full truncate">{line}</span>
-              ))}
-            </span>
-            {extra}
+        {chip && (
+          <span className={cn('absolute top-0 right-0',
+            'broad:static broad:self-center')}>
+            {chip}
           </span>
-          {chip}
+        )}
+      </span>
+      <span className={cn('flex min-w-0 flex-col items-center text-center',
+        'text-sm text-mute compact:hidden')}>
+        {lines.map((line, i) => (
+          <span key={i} className="max-w-full truncate empty:hidden">
+            {line}
+          </span>
+        ))}
+      </span>
+    </TileFrame>
+  )
+}
+
+/** The Home strip: as high as its content. The travel box, where the arm
+ * is now, then the motion state and the step track. */
+function ArmTile({ station, tone, selected, picture, lines, track }: {
+  station: Station
+  tone: Tone
+  selected: boolean
+  picture: ReactNode
+  lines: ReactNode[]
+  track: ReactNode
+}) {
+  return (
+    <TileFrame station={station} tone={tone} area="arm" selected={selected}
+      className="@container flex flex-col gap-1">
+      <Title>Home and arm</Title>
+      <span className="flex min-w-0 items-center gap-6 compact:gap-4">
+        {picture}
+        <span className={cn('flex w-52 min-w-0 shrink-0 flex-col text-sm',
+          'text-mute @max-[68rem]:w-auto')}>
+          {lines.map((line, i) => (
+            <span key={i} className={cn('max-w-full truncate',
+              i > 0 && 'compact:hidden @max-[68rem]:hidden')}>
+              {line}
+            </span>
+          ))}
         </span>
-      </button>
-    </Popover.Trigger>
+        {track}
+      </span>
+    </TileFrame>
   )
 }
 
@@ -143,6 +230,18 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   trayBricks: Record<string, (string | null)[]>
 }) {
   const container = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(true)
+  useEffect(() => {
+    const el = container.current
+    if (!el) return undefined
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      setWide(height > 0 && width / height >= WIDE_ASPECT)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const armAt = useRef<string | null>('home')
   armAt.current = armStation(snapshot) ?? armAt.current
 
@@ -153,10 +252,12 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   const middle = of('pick_area', 'input_tray', 'gripper', 'inspect')
   const trays = of(...TRAY_ROLES).sort((a, b) =>
     (TRAY_ORDER[a.role] ?? 1) - (TRAY_ORDER[b.role] ?? 1))
-  const grid = layout(middle, trays, arm)
+  const grid = wide ? wideLayout(middle, trays, arm)
+    : layout(middle, trays, arm)
   const block = snapshot.block
   const live = snapshot.run_state !== 'idle'
   const step = snapshot.step
+  const held = isHolding(snapshot)
 
   const tone = (station: Station): Tone => {
     if (deviation(station, snapshot, stationSteps(snapshot, station.id))) {
@@ -179,20 +280,16 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
       case 'pick_area':
       case 'input_tray':
         return <DeckTile {...common}
-          picture={<span className="aspect-square h-full max-w-full">
-            <PickSchematic count={station.count}
-              picking={step === 'pick'} />
-          </span>}
+          picture={<PickSchematic count={station.count}
+            picking={step === 'pick'} brick={block?.brick} />}
           lines={[alert ?? word]}
           chip={<Chip value={station.count} caption="left" />} />
       case 'gripper': {
-        const holding = word === 'Holding' || word === 'Checking'
         const tries = block?.grasp_attempts ?? 0
         return <DeckTile {...common}
-          picture={<span className="aspect-[5/4] h-full max-w-full">
-            <GripperSchematic holding={holding}
-              brick={block?.brick ?? null} />
-          </span>}
+          picture={<GripperSchematic holding={held}
+            brick={block?.brick ?? null}
+            active={common.tone === 'active'} />}
           lines={[alert ?? (tries && word !== 'Empty'
             ? `Try ${tries} of ${GRASP_TRIES}, ${word.toLowerCase()}`
             : word)]}
@@ -200,22 +297,21 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
             caption="block" /> : undefined} />
       }
       case 'inspect':
+        // Camera and score as one group, as wide as the tile allows.
         return <DeckTile {...common}
-          picture={<span className="flex w-full max-w-72 items-center">
-            <ScoreSchematic block={block} />
+          picture={<span className="inspect-group flex flex-col gap-2">
+            <CameraSchematic looking={running != null}
+              brick={held ? block?.brick ?? null : null} />
+            <ScoreBar block={block} />
           </span>}
           lines={[alert ?? word, block?.defect_type ?? '']} />
       default:
         return <DeckTile {...common}
-          picture={<span className="aspect-square h-full max-w-full">
-            <TraySchematic count={station.count}
-              bricks={trayBricks[station.id] ?? []} />
-          </span>}
-          lines={[alert ?? `${station.count} placed`,
-            block?.target_station === station.id && live
-              && SORTING.includes(step ?? '') ? word : '']}
-          chip={station.tag != null
-            ? <Chip value={station.tag} caption="tag" /> : undefined} />
+          picture={<TraySchematic count={station.count} tag={station.tag}
+            bricks={trayBricks[station.id] ?? []} />}
+          lines={[alert ?? (block?.target_station === station.id && live
+            && SORTING.includes(step ?? '') ? word : 'Waiting')]}
+          chip={<Chip value={station.count} caption="placed" />} />
     }
   }
 
@@ -224,10 +320,10 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
     const away = snapshot.step != null
       && !['home', 'log'].includes(snapshot.step)
     const mode = snapshot.strategy_modes[view?.step ?? 'pick']
-    return <DeckTile station={station} area="arm" title="Home and arm" wide
-      tone={tone(station)} selected={openId === station.id}
+    return <ArmTile station={station} tone={tone(station)}
+      selected={openId === station.id}
       picture={<TravelBox snapshot={snapshot} last={armAt.current} />}
-      extra={<StepTrack snapshot={snapshot} />}
+      track={<StepTrack snapshot={snapshot} />}
       lines={[
         <span key="at" className="text-base font-semibold text-ink">
           {away ? 'Away' : 'Home'}
@@ -253,7 +349,8 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
   ]
 
   return (
-    <div ref={container} className="grid size-full min-h-0 gap-2" style={{
+    <div ref={container} className="deck min-h-0 min-w-0 [grid-area:deck]">
+      <div className="grid size-full gap-2" style={{
       gridTemplateAreas: grid.areas,
       gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`,
       gridTemplateRows: grid.rows,
@@ -266,6 +363,7 @@ export function DeckMap({ snapshot, hmi, openId, setOpenId, onShowCamera,
             boundary={container.current} onShowCamera={onShowCamera} />
         </Popover.Root>
       ))}
+      </div>
     </div>
   )
 }

@@ -8,6 +8,9 @@ import { SCREEN_WORDS } from '../fsm'
 import { cn } from '../lib/cn'
 import type { Health, Priority, RunState } from '../types'
 
+/** Sizes given in px at the base root font, drawn in rem so they scale. */
+const REM_PX = 16
+
 export function Card({ title, action, className, children, small }: {
   title?: ReactNode
   action?: ReactNode
@@ -67,7 +70,7 @@ export function IconButton({ label, icon: Icon, active, ...rest }:
           'rounded border border-line text-mute hover:text-ink',
           active && 'border-accent bg-accent-tint text-accent',
         )} {...rest}>
-        <Icon size={16} aria-hidden />
+        <Icon size="1rem" aria-hidden />
       </button>
     </Tip>
   )
@@ -131,7 +134,7 @@ export function StateLabel({ state, reconnecting, className }: {
     return (
       <span className={cn('inline-flex items-center gap-1.5 text-mute',
         className)}>
-        <WifiOff size={16} aria-hidden /> Reconnecting
+        <WifiOff size="1rem" aria-hidden /> Reconnecting
       </span>
     )
   }
@@ -140,7 +143,7 @@ export function StateLabel({ state, reconnecting, className }: {
   return (
     <span className={cn('inline-flex items-center gap-1.5', look.colour,
       className)}>
-      <Icon size={16} aria-hidden fill={look.filled ? 'currentColor'
+      <Icon size="1rem" aria-hidden fill={look.filled ? 'currentColor'
         : 'none'} />
       {SCREEN_WORDS[state]}
     </span>
@@ -165,7 +168,8 @@ export function PriorityBadge({ priority, size = 22 }: {
       className="fill-p3" />,
   }[priority]
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} role="img"
+    <svg viewBox="0 0 24 24" width={`${size / REM_PX}rem`}
+      height={`${size / REM_PX}rem`} role="img"
       aria-label={`Priority ${priority}, ${PRIORITY_WORDS[priority]}`}
       className="shrink-0">
       {shape}
@@ -201,10 +205,10 @@ export function Ne107({ health, name, text }: {
         tabIndex={0}
         className={cn(
           'inline-flex size-4 items-center justify-center rounded-sm',
-          'text-[11px] font-extrabold text-white',
+          'text-[0.6875rem] font-extrabold text-white',
           symbol.colour,
         )}>
-        {symbol.letter || <Check size={11} strokeWidth={3.5} aria-hidden />}
+        {symbol.letter || <Check size="0.6875rem" strokeWidth={3.5} aria-hidden />}
       </span>
     </Tip>
   )

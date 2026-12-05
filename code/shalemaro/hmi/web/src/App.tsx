@@ -1,5 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs'
 import * as Tooltip from '@radix-ui/react-tooltip'
+import { MotionConfig } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { AlarmBanner } from './components/AlarmBanner'
 import { Cameras } from './components/Cameras'
@@ -51,6 +52,7 @@ export default function App() {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <Tooltip.Provider>
       <div className="flex h-full flex-col">
         <StatusBar hmi={hmi} theme={theme} toggleTheme={toggleTheme} />
@@ -58,26 +60,30 @@ export default function App() {
         <Tabs.Root value={view} onValueChange={(v) => setView(v as View)}
           orientation="vertical" className="flex min-h-0 flex-1">
           <Rail alarms={activeAlarms(hmi).length} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <main className={cn('min-h-0 flex-1 overflow-auto p-4',
-              hmi.stale && hmi.snapshot && 'opacity-60 grayscale')}>
-              <Tabs.Content value="process" className="h-full">
-                <ProcessView hmi={hmi} openId={openId}
-                  setOpenId={setOpenId} onShowCamera={showCamera} />
-              </Tabs.Content>
-              <Tabs.Content value="performance">
-                <PerformanceView hmi={hmi} />
-              </Tabs.Content>
-              <Tabs.Content value="alarms">
-                <AlarmsView hmi={hmi} />
-              </Tabs.Content>
-            </main>
-            <RunBar hmi={hmi} showProcess={() => setView('process')}
-              onProcess={view === 'process'} />
+          <div className="work min-w-0 flex-1">
+            <div className="work-grid">
+              <main className={cn('min-h-0 overflow-auto [grid-area:main]',
+                'p-[clamp(0.5rem,0.4rem+0.4vw,1rem)]',
+                hmi.stale && hmi.snapshot && 'opacity-60 grayscale')}>
+                <Tabs.Content value="process" className="h-full">
+                  <ProcessView hmi={hmi} openId={openId}
+                    setOpenId={setOpenId} onShowCamera={showCamera} />
+                </Tabs.Content>
+                <Tabs.Content value="performance">
+                  <PerformanceView hmi={hmi} />
+                </Tabs.Content>
+                <Tabs.Content value="alarms">
+                  <AlarmsView hmi={hmi} />
+                </Tabs.Content>
+              </main>
+              <RunBar hmi={hmi} showProcess={() => setView('process')}
+                onProcess={view === 'process'} />
+              <Cameras hmi={hmi} focus={focus} setFocus={setFocus} />
+            </div>
           </div>
-          <Cameras hmi={hmi} focus={focus} setFocus={setFocus} />
         </Tabs.Root>
       </div>
     </Tooltip.Provider>
+    </MotionConfig>
   )
 }

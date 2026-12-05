@@ -58,7 +58,8 @@ function Stream({ cam, title, mock, now, fit = 'cover' }: {
     : `/stream/${cam}?a=${attempt}`
   const broken = status === 'error' || status === 'retry'
   return (
-    <div className="relative min-h-0 flex-1 bg-video">
+    <div className={cn('relative min-h-0 flex-1 bg-video',
+      'tall:aspect-video tall:flex-none')}>
       <img src={src} alt={`${title} camera`}
         onLoad={() => setStatus('live')}
         onError={() => setStatus('error')}
@@ -70,7 +71,7 @@ function Stream({ cam, title, mock, now, fit = 'cover' }: {
       </span>
       {broken && (
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-sm text-white/80">
-          <VideoOff size={24} aria-hidden />
+          <VideoOff size="1.5rem" aria-hidden />
           No signal
         </div>
       )}
@@ -97,15 +98,37 @@ export function Cameras({ hmi, focus, setFocus }: {
   const active = asked ?? focus ?? auto
   const [big, setBig] = useState<string | null>(null)
   return (
-    <aside aria-label="Cameras"
-      className="flex w-[31%] max-w-[600px] min-w-0 shrink-0 flex-col gap-4 p-4 pl-0">
+    <aside aria-label="Cameras" className={cn(
+      'flex min-h-0 min-w-0 flex-col gap-[clamp(0.5rem,0.4rem+0.4vw,1rem)]',
+      'p-[clamp(0.5rem,0.4rem+0.4vw,1rem)] pl-0 [grid-area:cams]',
+      'tall:flex-row tall:pt-0 tall:pl-[clamp(0.5rem,0.4rem+0.4vw,1rem)]',
+    )}>
+      {/* Wide and short: one camera at a time, picked here. */}
+      <div role="tablist" aria-label="Camera" className={cn(
+        'hidden shrink-0 overflow-hidden rounded-md border border-line',
+        'bg-card squat:flex')}>
+        {CAMERAS.map(([cam, title]) => (
+          <button key={cam} type="button" role="tab"
+            aria-selected={cam === active}
+            onClick={() => setFocus(cam)}
+            className={cn('h-9 flex-1 cursor-pointer border-l border-line',
+              'text-sm first:border-l-0 hover:text-ink',
+              cam === active ? 'bg-accent-tint font-semibold text-accent'
+                : 'text-mute')}>
+            {title}
+          </button>
+        ))}
+      </div>
       {CAMERAS.map(([cam, title]) => {
         const rate = fps(hmi, cam)
         return (
           <section key={cam} className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border',
-            'border-line bg-card',
+            '@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+            'rounded-md',
+            'border border-line bg-card tall:flex-initial tall:basis-0',
+            'tall:grow',
             cam === active && 'border-accent',
+            cam !== active && 'squat:hidden',
           )}>
             <header className={cn(
               'flex h-10 shrink-0 items-center gap-2 border-b border-line',
@@ -114,8 +137,9 @@ export function Cameras({ hmi, focus, setFocus }: {
             )}>
               <span className="text-sm font-bold">{title}</span>
               {rate && (
-                <span className="inline-flex items-center gap-1 text-xs text-ok">
-                  <Play size={10} fill="currentColor" aria-hidden /> {rate}
+                <span className={cn('inline-flex items-center gap-1 text-xs',
+                  'whitespace-nowrap text-ok @max-[17rem]:hidden')}>
+                  <Play size="0.625rem" fill="currentColor" aria-hidden /> {rate}
                 </span>
               )}
               {cam === asked && (
@@ -145,7 +169,7 @@ export function Cameras({ hmi, focus, setFocus }: {
                 {CAMERAS.find(([c]) => c === big)?.[1]}
               </Dialog.Title>
               <Dialog.Close aria-label="Close" className="cursor-pointer text-mute hover:text-ink">
-                <X size={16} aria-hidden />
+                <X size="1rem" aria-hidden />
               </Dialog.Close>
             </header>
             {big && (

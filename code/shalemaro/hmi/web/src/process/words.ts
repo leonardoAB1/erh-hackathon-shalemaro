@@ -23,6 +23,12 @@ export function skillWord(view?: StepView): string {
   return SKILL_WORDS[view.skill] ?? view.skill.replace(/_/g, ' ')
 }
 
+/** True while the gripper holds a brick: from the grasp check to the
+ * place. */
+export function isHolding(snapshot: Snapshot): boolean {
+  return snapshot.step != null && HOLDING.includes(snapshot.step)
+}
+
 export function stateWord(station: Station, snapshot: Snapshot,
   running?: StepView): string {
   if (!station.seen) return 'Not seen'
@@ -35,8 +41,7 @@ export function stateWord(station: Station, snapshot: Snapshot,
       return station.count ? 'Waiting' : 'Empty'
     case 'gripper':
       if (step === 'check_grasp') return 'Checking'
-      return snapshot.step && HOLDING.includes(snapshot.step)
-        ? 'Holding' : 'Empty'
+      return isHolding(snapshot) ? 'Holding' : 'Empty'
     case 'inspect':
       return {
         identify: 'Identifying',

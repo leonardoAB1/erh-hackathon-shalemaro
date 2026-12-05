@@ -16,7 +16,8 @@ export function AlarmsView({ hmi }: { hmi: Hmi }) {
     : 'Nothing needs attention'
   return (
     <Card title={title}>
-      <table className="w-full text-left text-sm">
+      <div className="min-w-0 overflow-x-auto">
+      <table className="w-full min-w-[36rem] text-left text-sm">
         <thead className="text-xs text-mute">
           <tr className="border-b border-line">
             {['Priority', 'Since', 'Source', 'Alarm', 'What to do', 'State',
@@ -45,7 +46,7 @@ export function AlarmsView({ hmi }: { hmi: Hmi }) {
                 {a.acked ? 'Seen' : 'New'}{a.active ? '' : ', solved'}
               </td>
               <td className="py-2 text-right">
-                {a.acked ? <Check size={16} className="inline text-mute"
+                {a.acked ? <Check size="1rem" className="inline text-mute"
                   aria-label="Seen" /> : (
                   <Button onClick={() => send('ack', { alarm_id: a.id })}>
                     OK, seen
@@ -56,6 +57,7 @@ export function AlarmsView({ hmi }: { hmi: Hmi }) {
           ))}
         </tbody>
       </table>
+      </div>
       <p className="mt-3 text-xs text-mute">
         An alarm stays in this list until it is solved and somebody has
         seen it.
