@@ -130,6 +130,10 @@ def link(data_dir: Path) -> None:
                 frame_index = np.round(
                     (times - episode.start_ns) / NS * episode.fps
                 ).astype(np.int64)
+                # The save event comes a little after the last frame.
+                inside = frame_index < lengths[index]
+                depth, times = depth[inside], times[inside]
+                frame_index = frame_index[inside]
                 path = out / f"episode_{index:03d}_{serial_dir.name}.npz"
                 np.savez_compressed(
                     path,
