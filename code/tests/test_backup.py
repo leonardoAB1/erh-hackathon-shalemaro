@@ -1,12 +1,15 @@
+import gzip
 from pathlib import Path
 
 import pytest
 
 from shalemaro.backup import (
+    CURSOR_FILE,
     IGNORE_PATTERNS,
     REPO_ENV,
     REPO_TYPE,
     back_up_once,
+    export_journal,
     repo_id,
 )
 
@@ -50,3 +53,21 @@ def test_backup_creates_private_dataset_and_uploads(tmp_path: Path) -> None:
     assert upload["folder_path"] == tmp_path
     assert upload["repo_type"] == REPO_TYPE
     assert upload["ignore_patterns"] == IGNORE_PATTERNS
+
+
+def test_journal_export_starts_at_the_cursor(tmp_path: Path) -> None:
+    commands: list[list[str]] = []
+
+    def run(cmd: list[str]) -> bytes:
+        commands.append(cmd)
+        (tmp_path / "system" / CURSOR_FILE).write_text("cursor")
+        return b"line one\n" if len(commands) == 1 else b""
+
+    first = export_journal(tmp_path, run)
+    second = export_journal(tmp_path, run)
+
+    assert first is not None
+    assert gzip.decompress(first.read_bytes()) == b"line one\n"
+    assert any(arg.startswith("--since=") for arg in commands[0])
+    assert not any(arg.startswith("--since=") for arg in commands[1])
+    assert second is None
