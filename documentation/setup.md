@@ -119,13 +119,24 @@ one log folder across worktrees. RAPL energy needs the udev rule from
 Nothing worth keeping depends on the station's disk. All data lives in one
 folder, `~/shalemaro-data` (`SHALEMARO_DATA_DIR`):
 
-- `studio/`: Physical AI Studio's datasets, models, snapshots and database
-  (`STORAGE_DIR` in Studio's `.env`, set by `setup_station.sh`)
-- `monitor/`: the monitoring logs
-- `depth/<serial>/`: RealSense depth (see [Depth recording](#depth-recording))
-- `system/`: the system log (kernel, drivers, services), exported from the
-  journal before each backup as `journal-<time>.log.gz` with only the
-  entries since the previous export
+```
+~/shalemaro-data/
+  studio/                       Physical AI Studio (STORAGE_DIR in its .env)
+    datasets/<dataset id>/        episodes: parquet data, colour videos, meta
+    data/physicalai.db            projects, cameras, datasets
+    logs/                         app, training, inference logs
+    models/  snapshots/  robots/  cache/ (cache is not backed up)
+  depth/                        see Depth recording
+    <serial>/depth-<time>.npz     raw depth, one file per minute
+    <dataset>/episode_<n>_<serial>.npz   depth linked to saved episodes
+    recording_events.jsonl        episode start, save and discard
+  monitor/                      energy, temperature, load, inference steps,
+                                per-block trials
+  system/journal-<time>.log.gz  system log since the previous export
+```
+
+Studio's dataset id is in its database and in Studio's dataset page; the
+linked depth uses the dataset's name.
 
 `scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
 is uploaded to the private Hugging Face dataset
