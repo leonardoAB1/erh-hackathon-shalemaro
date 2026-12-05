@@ -3,6 +3,36 @@
 The station laptop (Ubuntu 26.04) does all compute: cameras, arm, training,
 inference. Everyone works on it over SSH from their own laptop.
 
+## Quick start
+
+Station laptop, once, at the laptop:
+
+```
+git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
+cd erh-hackathon-shalemaro
+bash scripts/setup_station.sh
+sudo systemctl restart systemd-logind   # then log out and in
+sudo tailscale up
+uvx --python 3.13 --from 'modal[api-proxy-support]>=1.6.3,<2' modal setup
+bash scripts/studio.sh                  # Studio UI on localhost:3000
+```
+
+In Studio: **Settings > Training Targets > Modal Provider > Deploy and
+connect**, and a read-only token in **Settings > General > Hugging Face**.
+Add each team member's public key to `~/.ssh/authorized_keys`.
+
+Your own laptop, after installing Tailscale and running `sudo tailscale up`:
+
+```
+git clone https://github.com/leonardoAB1/erh-hackathon-shalemaro.git
+cd erh-hackathon-shalemaro
+bash scripts/setup_client.sh <station-tailscale-name> <station-user>
+ssh shalemaro                           # Studio on localhost:3000
+```
+
+Send the printed public key to the station. VS Code: Remote-SSH, host
+`shalemaro`. Details for each step follow below.
+
 ## Station laptop, at the laptop, once
 
 ```
