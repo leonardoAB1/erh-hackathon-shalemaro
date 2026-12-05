@@ -100,9 +100,10 @@ depth_reference = "depth/extraction/tape-reference.npz"
 # demo_polygon_world = [[0.02, 0.02], [0.18, 0.02], [0.18, 0.12]]
 
 [calibration]
-# The tag on the gripper, if one is added, for hand-eye and the live
-# gripper pose. Without it, hand-eye touches the 4 tape corners.
-# gripper_tag = 3
+# The tag on the gripper, for hand-eye and the live gripper pose. Without
+# it, hand-eye touches the 4 tape corners. Id 20 sits on the back of the
+# wrist, below the gripper camera, printed like the plates (tag_size_m).
+gripper_tag = 20
 
 [studio]            # the Studio runtime session the HMI holds during a run
 host = "localhost:7860"
