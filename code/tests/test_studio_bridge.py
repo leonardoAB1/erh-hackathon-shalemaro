@@ -9,6 +9,7 @@ from shalemaro.contracts import FailReason, Strategy
 from shalemaro.fsm import Step
 from shalemaro.policy.arm import JOINTS
 from shalemaro.policy.studio import (
+    BusyError,
     StudioSession,
     decode_observation,
     emergency_stop,
@@ -249,6 +250,18 @@ def test_parse_pose_forms(tmp_path: Path) -> None:
     assert parse_pose({"joints": [1, 2]}) is None
     assert parse_pose("nope") is None
 
+    placeholder = tmp_path / "placeholder.toml"
+    placeholder.write_text(
+        "[poses.inspect]\nplaceholder = true\nshoulder_pan = 1\n"
+    )
+    assert load_pose("inspect", placeholder) is None
+    taught = tmp_path / "taught.toml"
+    taught.write_text("[poses.inspect]\nshoulder_pan = 1\ngripper = 2\n")
+    assert load_pose("inspect", taught) == {
+        "shoulder_pan.pos": 1.0,
+        "gripper.pos": 2.0,
+    }
+
     config = tmp_path / "station.toml"
     config.write_text('[poses.inspect]\n"gripper.pos" = 7.0\n')
     assert load_pose("inspect", config) == {"gripper.pos": 7.0}
@@ -291,7 +304,7 @@ def make_skill(**kwargs) -> tuple[ActPolicySkill, FakeTransport, Clock]:
         MODEL,
         name="act_pick",
         device="GPU",
-        done=PoseReached(INSPECT, tolerance=2.0, hold_s=0.2).update,
+        done=PoseReached(INSPECT, tolerance=2.0, hold_s=0.2),
         grace_s=1.0,
         stall=StallWatch(tolerance=0.5, window_s=2.0),
         diverge=DivergeWatch(limit=30.0, ticks=3),
@@ -330,14 +343,30 @@ def test_skill_identity_and_start_sends_model_control() -> None:
     assert not any(c["command"] == "load_model" for c in transport.sent)
 
 
-def test_skill_loads_model_when_another_is_loaded() -> None:
+def test_skill_never_loads_during_a_run() -> None:
     skill, transport, _clock = make_skill()
     state(transport, model={"model_id": "other", "device": "GPU"})
     skill.start(CycleContext(Step.PICK))
-    commands = [c["command"] for c in transport.sent]
-    assert commands[-2:] == ["load_model", "set_control"]
-    assert transport.sent[-2]["device"] == "GPU"
-    assert skill.poll().state is SkillState.RUNNING
+    assert not any(c["command"] == "load_model" for c in transport.sent)
+    status = skill.poll()
+    assert status.reason is FailReason.ERROR
+    assert "not loaded" in status.detail
+
+
+def test_loads_refused_while_a_control_drives_the_arm() -> None:
+    session, transport = connect()
+    session.load_model(MODEL)  # idle: allowed
+    session.set_control(model_control())
+    with pytest.raises(BusyError):
+        session.load_model(MODEL)
+    with pytest.raises(BusyError):
+        session.load_environment({"robots": []})
+    session.hold()
+    session.load_model(MODEL)  # held by us, before Studio's state says so
+    state(transport, control={"type": "model"})  # someone else drives it
+    ack_all(transport)
+    with pytest.raises(BusyError):
+        session.load_model(MODEL)
 
 
 def test_skill_done_at_inspect_pose_holds() -> None:
@@ -476,13 +505,17 @@ def test_arm_send_targets_switches_control_once() -> None:
     assert transport.sent[-2]["command"] == "set_control"
 
 
-def test_emergency_stop_holds_then_releases() -> None:
+def test_emergency_stop_closes_at_once_and_keeps_torque() -> None:
     session, transport = connect()
-    sent = emergency_stop(session)
-    assert [c["command"] for c in transport.sent[-2:]] == [
-        "set_control",
-        "release_torque",
-    ]
-    assert transport.sent[-2]["control"] is None
-    assert len(sent) == 2
-    assert emergency_stop(StudioSession(transport=FakeTransport)) == []
+    session.load_model(MODEL)  # a slow command still waiting for its ack
+    before = len(transport.sent)
+    emergency_stop(session)
+    assert transport.closed
+    assert len(transport.sent) == before  # nothing queued, no torque off
+    emergency_stop(StudioSession(transport=FakeTransport))  # not connected
+
+
+def test_release_torque_is_explicit() -> None:
+    session, transport = connect()
+    session.release_torque()
+    assert transport.sent[-1]["command"] == "release_torque"

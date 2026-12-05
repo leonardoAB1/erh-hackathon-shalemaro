@@ -257,9 +257,9 @@ Studio does not have, added by `scripts/patch_studio_targets.py`:
 - a `targets` control: the follower moves towards joint targets at most
   `max_step` per tick
 - a `set_targets` command for it
-- a `release_torque` command: torque off on the follower, for the
-  emergency stop. The arm then goes limp and falls, so keep a hand under
-  it or park it first. It stays limp until the environment is loaded again
+- a `release_torque` command: torque off on the follower. Only on an
+  explicit request, never as part of the emergency stop: the arm goes limp
+  and falls. It stays limp until the environment is loaded again
 
 `setup_station.sh` applies it. To apply it by hand, at the station, with
 Studio's backend stopped:
@@ -276,13 +276,21 @@ changed, it stops with "Studio's code changed" and touches nothing. To undo,
 and always before updating Studio:
 `python3 scripts/patch_studio_targets.py ~/physical-ai-studio --revert`.
 
-**Emergency stop** (`shalemaro.policy.studio.emergency_stop`): sends
-`set_control null` (Studio stops the running control and holds the arm
-where it is) and then `release_torque` (torque off). Studio runs one command
-at a time, so a slow command already running (`load_model`,
-`load_environment`) delays both. The fallbacks, fastest first: close the HMI
-session (Studio stops the control; the follower holds with torque on),
-Ctrl+C in the HMI's terminal (same), and the arm's power switch.
+**Emergency stop** (`shalemaro.policy.studio.emergency_stop`) closes the
+session socket at once. It does not queue behind commands already sent.
+Studio tears the session down: it stops the running control and disconnects
+the follower, whose SO-101 driver holds the measured position with torque on.
+The arm stops where it is and stays up. Torque is deliberately left on,
+because a limp SO-101 falls onto the table along with whatever it holds.
+`release_torque` is a separate, explicit step on a live session, for when a
+person wants the arm limp. Park it low or keep a hand under it first.
+
+Studio's teardown waits for a session command that is already running. A
+`load_model` or `load_environment` in progress would therefore delay the stop
+by seconds. For that reason the bridge refuses loads (`BusyError`) while a
+control drives the arm, and the learned skill never loads a model during a
+run: models are loaded with `ActPolicySkill.prepare()` while idle. The arm's
+power switch is the last resort.
 
 Find the ids the HMI needs (project, saved environment, model) over Studio's
 REST API, with the helpers in `shalemaro.policy.studio`:
