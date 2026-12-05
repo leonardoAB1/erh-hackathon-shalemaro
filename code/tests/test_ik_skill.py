@@ -1,3 +1,5 @@
+import threading
+import time
 import tomllib
 
 import numpy as np
@@ -28,9 +30,17 @@ from shalemaro.policy.joints import ArmJoints, GripperSettings
 from shalemaro.policy.kinematics import Kinematics
 from shalemaro.policy.monitors import pose_error_monitor, stall_monitor
 from shalemaro.policy.teach import teach
-from shalemaro.skills import CycleContext, FakeSkill, SkillState
+from shalemaro.skills import (
+    CycleContext,
+    FakeSkill,
+    SkillState,
+    SkillStatus,
+)
 
 TICK_S = 0.05
+PLAN_TIMEOUT_S = 10.0
+START_BUDGET_S = 0.02
+"""start() must return within this, however long planning takes."""
 MAX_POLLS = 20_000
 BASE_IN_WORLD_X = 0.2
 """The robot base sits 0.2 m along world x in these tests."""
@@ -73,6 +83,7 @@ def T_base_world() -> np.ndarray:
 
 def run(skill, ctx, polls: int = MAX_POLLS):
     skill.start(ctx)
+    assert skill.wait_planned(PLAN_TIMEOUT_S)
     for _ in range(polls):
         status = skill.poll()
         if status.state is not SkillState.RUNNING:
@@ -178,8 +189,10 @@ def test_cancel_holds(kin, arm_joints):
     arm = FakeArm()
     skill = pick(kin, arm_joints, arm)
     skill.start(block_ctx(0.42, 0.05))
+    assert skill.wait_planned(PLAN_TIMEOUT_S)
     for _ in range(10):
         skill.poll()
+    assert arm.sent > 0
     skill.cancel()
     assert arm.holds == 1
     assert skill.poll().reason is FailReason.CANCELLED
@@ -188,6 +201,70 @@ def test_cancel_holds(kin, arm_joints):
     assert arm.sent == sent
     # Safe when nothing runs.
     TaughtPoseSkill("home", INSPECT, FakeArm()).cancel()
+
+
+class SlowKinematics:
+    """Kinematics whose solve blocks until released."""
+
+    def __init__(self, kin: Kinematics) -> None:
+        self.kin = kin
+        self.release = threading.Event()
+
+    def solve_top_down(self, *args, **kwargs):
+        self.release.wait(PLAN_TIMEOUT_S)
+        return self.kin.solve_top_down(*args, **kwargs)
+
+
+def test_start_returns_at_once_while_planning(kin, arm_joints):
+    slow = SlowKinematics(kin)
+    arm = FakeArm()
+    skill = IkPickSkill(
+        arm, slow, arm_joints, INSPECT, T_base_world(), clock=Clock()
+    )
+    began = time.perf_counter()
+    skill.start(block_ctx(0.42, 0.05))
+    assert time.perf_counter() - began < START_BUDGET_S
+    assert skill.poll().state is SkillState.RUNNING
+    assert skill.phase == "planning"
+    assert arm.sent == 0
+    slow.release.set()
+    assert skill.wait_planned(PLAN_TIMEOUT_S)
+    status = SkillStatus(SkillState.RUNNING)
+    for _ in range(MAX_POLLS):
+        status = skill.poll()
+        if status.state is not SkillState.RUNNING:
+            break
+    assert status.state is SkillState.DONE
+
+
+def test_cancel_during_planning_drops_the_plan(kin, arm_joints):
+    slow = SlowKinematics(kin)
+    arm = FakeArm()
+    skill = IkPickSkill(
+        arm, slow, arm_joints, INSPECT, T_base_world(), clock=Clock()
+    )
+    skill.start(block_ctx(0.42, 0.05))
+    skill.cancel()
+    assert arm.holds == 1
+    slow.release.set()
+    assert skill.wait_planned(PLAN_TIMEOUT_S)
+    for _ in range(5):
+        assert skill.poll().reason is FailReason.CANCELLED
+    assert arm.sent == 0
+
+
+def test_out_of_reach_found_while_planning(kin, arm_joints):
+    slow = SlowKinematics(kin)
+    arm = FakeArm()
+    skill = IkPickSkill(
+        arm, slow, arm_joints, INSPECT, T_base_world(), clock=Clock()
+    )
+    skill.start(block_ctx(1.5, 0.0))
+    assert skill.poll().state is SkillState.RUNNING
+    slow.release.set()
+    assert skill.wait_planned(PLAN_TIMEOUT_S)
+    assert skill.poll().reason is FailReason.OUT_OF_REACH
+    assert arm.sent == 0
 
 
 def test_stall_monitor_fires_on_a_jammed_arm():

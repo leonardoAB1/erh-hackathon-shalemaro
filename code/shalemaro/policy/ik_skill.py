@@ -1,9 +1,10 @@
 """Classical skills: IK pick, IK place and taught poses.
 
 They are the fallbacks of the learned policies (see ``supervisor``). Each
-one plans joint-space waypoints in ``start`` and steps through them in
-``poll``: the commanded setpoint moves towards the next waypoint at a
-speed limit, so every call returns at once. ``cancel`` holds the arm.
+one plans joint-space waypoints in a background thread started by
+``start``, then steps through them in ``poll``: the commanded setpoint
+moves towards the next waypoint at a speed limit, so every call returns
+at once. ``cancel`` holds the arm and drops a plan still in progress.
 
 Poses arrive in the ``world`` frame and are moved into the robot base with
 ``T_base_world`` (from the hand-eye calibration). Poses already in
@@ -11,6 +12,7 @@ Poses arrive in the ``world`` frame and are moved into the robot base with
 """
 
 import math
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -33,6 +35,7 @@ from shalemaro.skills import (
 GRIPPER = "gripper.pos"
 DEVICE = "CPU"
 UP = np.array([0.0, 0.0, 1.0])
+PLANNING = "planning"
 
 JOINT_SPEED = 30.0
 """Robot units per second for body joints (normalized: about 30 deg/s)."""
@@ -199,26 +202,64 @@ class _WaypointSkill:
         self.motion = Motion(arm, clock)
         self._status: SkillStatus | None = None
         self._running = False
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._planning = False
+        self._planned: list[Waypoint] | SkillStatus | None = None
+        self._start_joints: dict[str, float] = {}
+        self._thread: threading.Thread | None = None
 
     @property
     def phase(self) -> str:
         """The waypoint it is heading for, for the HMI."""
-        return self.motion.label
+        return PLANNING if self._planning else self.motion.label
 
     def start(self, ctx: CycleContext) -> None:
-        self._status = None
-        self._running = False
+        """Read the joints and plan in a background thread; returns at
+        once. ``poll`` reports RUNNING until the plan is ready."""
+        with self._lock:
+            self._generation += 1
+            generation = self._generation
+            self._status = None
+            self._planned = None
+            self._running = False
+            self._planning = False
         joints = self.arm.read_joints()
         if joints is None:
             self._status = failed(FailReason.ERROR, "no joint reading")
             return
-        try:
-            plan = self.plan(ctx, joints)
-        except PlanError as err:
-            self._status = failed(err.reason, str(err))
-            return
-        self.motion.begin(joints, plan)
+        self._start_joints = dict(joints)
         self._running = True
+        self._planning = True
+        self._thread = threading.Thread(
+            target=self._plan_in_background,
+            args=(generation, ctx, dict(joints)),
+            name=f"{self.name}-plan",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _plan_in_background(
+        self, generation: int, ctx: CycleContext, joints: dict[str, float]
+    ) -> None:
+        try:
+            result: list[Waypoint] | SkillStatus = self.plan(ctx, joints)
+        except PlanError as err:
+            result = failed(err.reason, str(err))
+        except Exception as err:  # noqa: BLE001 - reported as a failure
+            result = failed(FailReason.ERROR, f"planning failed: {err}")
+        with self._lock:
+            # A plan for a cancelled or restarted run is dropped.
+            if generation == self._generation:
+                self._planned = result
+
+    def wait_planned(self, timeout: float | None = None) -> bool:
+        """Block until the plan is ready (for tests and tools only)."""
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout)
+            return not thread.is_alive()
+        return True
 
     def plan(
         self, ctx: CycleContext, joints: dict[str, float]
@@ -230,6 +271,17 @@ class _WaypointSkill:
             return self._status
         if not self._running:
             return failed(FailReason.CANCELLED)
+        if self._planning:
+            with self._lock:
+                planned = self._planned
+            if planned is None:
+                return RUNNING
+            self._planning = False
+            if isinstance(planned, SkillStatus):
+                self._running = False
+                self._status = planned
+                return planned
+            self.motion.begin(self._start_joints, planned)
         status = self.motion.poll()
         if status.state is not SkillState.RUNNING:
             self._running = False
@@ -237,11 +289,16 @@ class _WaypointSkill:
         return status
 
     def cancel(self) -> None:
-        """Hold the arm where it is. Safe at any time."""
+        """Hold the arm where it is and drop any plan in progress. Safe at
+        any time."""
+        with self._lock:
+            self._generation += 1
+            self._planned = None
         self.arm.hold()
         if self._running:
             self._status = failed(FailReason.CANCELLED)
         self._running = False
+        self._planning = False
 
 
 class PlanError(Exception):
