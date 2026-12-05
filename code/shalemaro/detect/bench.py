@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from shalemaro.bench.timing import step
+from shalemaro.detect.external import EXTERNAL_DIR
 from shalemaro.detect.layout import (
     BIN_FILE,
     CARD_FILE,
@@ -57,6 +58,7 @@ P50 = 50
 P95 = 95
 DECIMALS = 3
 RANDOM_SEED = 0
+HALF = 0.5
 DATASET_NAME = "shalemaro-erh/shalemaro-data lego-t1-dataset"
 GOOD_SPLIT = "test/good"
 DEFECT_SPLIT = "test/defect_fake"
@@ -219,8 +221,34 @@ def time_ir(
     }
 
 
-def score_dataset(detector: Any, dataset_dir: Path, brick: str) -> dict:
-    """F1 and accuracy of the detector on the brick's test crops."""
+def auroc(labels: list[bool], scores: list[float]) -> float | None:
+    """Area under the ROC curve (bad = positive); None without both."""
+    positives = [s for s, bad in zip(scores, labels, strict=True) if bad]
+    negatives = [s for s, bad in zip(scores, labels, strict=True) if not bad]
+    if not positives or not negatives:
+        return None
+    pos = np.asarray(positives)[:, None]
+    neg = np.asarray(negatives)[None, :]
+    wins = (pos > neg).sum() + HALF * (pos == neg).sum()
+    return float(wins / (pos.size * neg.size))
+
+
+def score_key(prefix: str, key: str) -> str:
+    return f"{prefix}_{key}" if prefix else key
+
+
+def score_dataset(
+    detector: Any,
+    dataset_dir: Path,
+    brick: str,
+    defect_split: str = DEFECT_SPLIT,
+    prefix: str = "",
+) -> dict:
+    """F1, accuracy and AUROC of the detector on the brick's test crops.
+
+    ``prefix`` names the source in the keys (``quadcore_test_F1``) so an
+    external dataset never overwrites the numbers from our own.
+    """
     import cv2
 
     root = (
@@ -230,19 +258,26 @@ def score_dataset(detector: Any, dataset_dir: Path, brick: str) -> dict:
     )
     labels: list[bool] = []
     predictions: list[bool] = []
-    for split, is_bad in ((GOOD_SPLIT, False), (DEFECT_SPLIT, True)):
+    scores: list[float] = []
+    for split, is_bad in ((GOOD_SPLIT, False), (defect_split, True)):
         for path in sorted((root / split).glob("*.png")):
             result = detector.infer(cv2.imread(str(path)), brick)
             labels.append(is_bad)
             predictions.append(result.label == BAD)
+            scores.append(float(result.score))
     if not labels:
         return {}
     correct = sum(p == t for p, t in zip(predictions, labels, strict=True))
-    return {
+    out = {
         "test_images": len(labels),
+        "test_defects": sum(labels),
         "test_F1": round(f1_score(labels, predictions), DECIMALS),
         "test_accuracy": round(correct / len(labels), DECIMALS),
     }
+    area = auroc(labels, scores)
+    if area is not None:
+        out["test_AUROC"] = round(area, DECIMALS)
+    return {score_key(prefix, k): v for k, v in out.items()}
 
 
 def bench(
@@ -257,6 +292,8 @@ def bench(
     results_csv: Path | None = None,
     dataset_dir: Path | None = None,
     steps_dir: Path | None = None,
+    defect_split: str = DEFECT_SPLIT,
+    score_prefix: str = "",
 ) -> list[dict]:
     import openvino as ov
 
@@ -322,7 +359,15 @@ def bench(
                         model=model,
                         core=core,
                     )
-                    entry.update(score_dataset(detector, dataset_dir, brick))
+                    entry.update(
+                        score_dataset(
+                            detector,
+                            dataset_dir,
+                            brick,
+                            defect_split,
+                            score_prefix,
+                        )
+                    )
                 card = update_card(
                     card,
                     camera=camera,
@@ -340,10 +385,30 @@ def bench(
                     f"{brick:15s} {device:4s} {precision:5s} "
                     f"{input_hw[0]}x{input_hw[1]} p50 {entry['p50_ms']} ms "
                     f"p95 {entry['p95_ms']} ms compile {entry['compile_s']} s"
-                    + (f" F1 {entry['test_F1']}" if "test_F1" in entry else ""),
+                    + (
+                        f" F1 {entry[f1_key]}"
+                        if (f1_key := score_key(score_prefix, "test_F1"))
+                        in entry
+                        else ""
+                    ),
                     flush=True,
                 )
     return rows
+
+
+def check_score_source(
+    dataset_dir: Path | None, defect_split: str, source: str
+) -> None:
+    """Scores from anything but our own fake defects need a source name,
+    so they never overwrite our numbers in the card."""
+    if dataset_dir is None or source:
+        return
+    external = EXTERNAL_DIR in Path(dataset_dir).parts
+    if external or defect_split != DEFECT_SPLIT:
+        raise SystemExit(
+            "scoring an external dataset or another defect split: "
+            "name it with --source (e.g. --source quadcore)"
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -365,8 +430,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--steps-dir", type=Path, help="where steps.csv goes (default monitor)"
     )
+    parser.add_argument(
+        "--defect-split",
+        default=DEFECT_SPLIT,
+        help="defect folder to score, e.g. test/defect_real",
+    )
+    parser.add_argument(
+        "--source",
+        default="",
+        help="source name for an external --dataset; prefixes its scores",
+    )
     args = parser.parse_args(argv)
     model_folder(args.model)
+    check_score_source(args.dataset, args.defect_split, args.source)
     bench(
         args.models,
         args.camera,
@@ -379,6 +455,8 @@ def main(argv: list[str] | None = None) -> None:
         args.results,
         args.dataset,
         args.steps_dir,
+        args.defect_split,
+        args.source,
     )
 
 
