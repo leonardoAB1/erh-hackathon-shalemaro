@@ -3,7 +3,8 @@
 ``StudioCamera`` is an extra reader of Physical AI Studio's shared-memory
 camera service, so the HMI, tags, depth and the detector share the frames
 Studio already captures, without fighting it for the device. ``FakeCamera``
-draws a moving picture for tests and the laptop demo mode.
+draws a moving picture for tests and the laptop demo mode. ``VideoCamera``
+loops a recorded clip, so the demo mode shows the real cell.
 
 Overlays draw on a stream before it is sent: perception registers one per
 camera (tags, block outlines, the anomaly heatmap) with ``add_overlay``.
@@ -13,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -226,8 +228,78 @@ class StudioCamera:
         self._latest = frame
 
 
-def fake_cameras() -> dict[str, CameraSource]:
-    return {name: FakeCamera(name) for name in CAMERA_NAMES}
+@dataclass
+class VideoCamera:
+    """Loops a recorded clip on the wall clock.
+
+    Every camera picks its frame from the same clock, so clips cut from
+    one recording stay in step with each other.
+    """
+
+    name: str
+    path: Path
+    clock: Callable[[], float] = time.monotonic
+    _capture: object = field(default=None, repr=False)
+    _index: int = field(default=-1, repr=False)
+    _frame: Frame | None = field(default=None, repr=False)
+    _rate: float = field(default=0.0, repr=False)
+    _count: int = field(default=0, repr=False)
+    _start: float = field(default=0.0, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        import cv2
+
+        capture = cv2.VideoCapture(str(self.path))
+        if not capture.isOpened():
+            raise ValueError(f"cannot open video {self.path}")
+        self._capture = capture
+        self._rate = capture.get(cv2.CAP_PROP_FPS) or FAKE_FPS
+        self._count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        self._start = self.clock()
+
+    @property
+    def fps(self) -> float:
+        return self._rate
+
+    def latest(self) -> Frame | None:
+        import cv2
+
+        elapsed = self.clock() - self._start
+        target = int(elapsed * self._rate)
+        if self._count > 0:
+            target %= self._count
+        with self._lock:
+            capture = self._capture
+            if target < self._index:
+                capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                self._index = -1
+            while self._index < target:
+                ok, frame = capture.read()
+                if not ok:
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    self._index = -1
+                    self._start = self.clock()
+                    break
+                self._index += 1
+                self._frame = frame
+            return self._frame
+
+
+VIDEO_SUFFIX = ".mp4"
+
+
+def fake_cameras(videos: Path | None = None) -> dict[str, CameraSource]:
+    """Synthetic cameras, or ``<videos>/<camera>.mp4`` looped where that
+    file exists."""
+    cameras: dict[str, CameraSource] = {}
+    for name in CAMERA_NAMES:
+        clip = videos / f"{name}{VIDEO_SUFFIX}" if videos else None
+        if clip is not None and clip.is_file():
+            cameras[name] = VideoCamera(name, clip)
+        else:
+            cameras[name] = FakeCamera(name)
+    return cameras
 
 
 def studio_cameras(
