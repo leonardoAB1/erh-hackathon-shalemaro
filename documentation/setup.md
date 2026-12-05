@@ -88,7 +88,8 @@ Keep the laptop on the charger.
 ## Monitoring
 
 `scripts/studio.sh` also starts the system monitor, so data is recorded from
-the first minute. It writes to `data/monitor/` (never committed):
+the first minute. It writes to `monitor/` in the data folder (see
+[Data and backup](#data-and-backup)):
 
 - `monitor-<start>.csv`, one row per second: energy and power per RAPL domain
   (package, cores, GPU), temperatures, CPU load and frequency, GPU frequency,
@@ -107,6 +108,37 @@ pixi run summary --since 2026-12-05T14:00 --until 2026-12-05T15:00
 Times are UTC. Set `SHALEMARO_DATA_DIR` to the main folder's `data/` to share
 one log folder across worktrees. RAPL energy needs the udev rule from
 `setup_station.sh`; without it the monitor runs and leaves out energy.
+
+## Data and backup
+
+Nothing worth keeping depends on the station's disk. All data lives in one
+folder, `~/shalemaro-data` (`SHALEMARO_DATA_DIR`):
+
+- `studio/`: Physical AI Studio's datasets, models, snapshots and database
+  (`STORAGE_DIR` in Studio's `.env`, set by `setup_station.sh`)
+- `monitor/`: the monitoring logs
+
+`scripts/studio.sh` starts the backup with Studio: every 10 minutes the folder
+is uploaded to a private Hugging Face dataset, by default
+`<HF user>/shalemaro-data` (set `SHALEMARO_HF_REPO` for a team organization).
+Only changed files are uploaded; caches stay out.
+
+Once per station, log in with a Hugging Face **write** token
+([tokens](https://huggingface.co/settings/tokens)):
+
+```
+cd ~/erh-hackathon-shalemaro/code
+pixi run hf auth login
+```
+
+On a new or reinstalled station, get everything back before starting Studio:
+
+```
+SHALEMARO_DATA_DIR=~/shalemaro-data pixi run restore
+```
+
+Back up right now, for example before a risky change:
+`pixi run backup --once`.
 
 ## Modal plan
 
