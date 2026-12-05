@@ -44,25 +44,14 @@ def build_station(
     on_cycle: Callable[[CycleRecord], None],
     on_timing: Timing,
 ) -> Orchestrator:
-    """INTEGRATION HOOK: the real cell and skills.
+    """The real cell and skills, from ``shalemaro.station``."""
+    from shalemaro.station import StationError
+    from shalemaro.station import build_station as build
 
-    Build the ``Cell`` (survey, grasp check, identify, inspect, emergency
-    stop) on ``cameras``, and the skills per motion step: ``{Step.PICK:
-    (learned, fallback), Step.PLACE: (...), Step.HOME: (None, taught)}``.
-    Then return::
-
-        Orchestrator(
-            config, cell, skills,
-            on_cycle=on_cycle,
-            on_timing=on_timing,
-            on_set_device=detector.set_device,
-        )
-    """
-    raise StationNotWired(
-        "The station cell and skills are not wired yet: fill in "
-        "shalemaro.hmi.__main__.build_station once the perception, IK, "
-        "Studio bridge and detector PRs land. Use --fake meanwhile."
-    )
+    try:
+        return build(config, cameras, on_cycle, on_timing)
+    except StationError as error:
+        raise StationNotWired(str(error)) from error
 
 
 def cycle_logger(folder: Path) -> Callable[[CycleRecord], None]:

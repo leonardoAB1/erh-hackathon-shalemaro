@@ -104,6 +104,15 @@ depth_reference = "depth/extraction/tape-reference.npz"
 # gripper pose. Without it, hand-eye touches the 4 tape corners.
 # gripper_tag = 3
 
+[studio]            # the Studio runtime session the HMI holds during a run
+host = "localhost:7860"
+project = "erh-2026"
+environment = "shalemaro-data"
+pick_model = "SmolVLA-h100gpu"   # learned pick; remove for IK only
+pick_task = "pick up the lego brick"
+pick_device = "GPU"              # CPU | GPU | NPU
+backend = "openvino"
+
 [rules]
 unsure_band = 0.05
 relooks = 1
