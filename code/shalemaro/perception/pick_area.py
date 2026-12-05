@@ -4,10 +4,17 @@ Found in the overhead colour image as a dark quadrilateral outline that
 encloses a light interior. The pick area is the interior (inside the
 tape), where the loose bricks lie. Its plane comes from depth when there
 is depth, otherwise from the world plane ``[pick_area] plane_z_m``.
+
+Corners run clockwise on screen, starting at the interior corner nearest
+the robot base in the image (``base_px``). That first corner is the origin
+of ``world`` (see ``survey.world_from_pick_area``).
+
 Config (all optional), in ``station.toml``::
 
     [pick_area]
-    corners_px = [[u, v], ...]   # fallback when the tape is not found
+    base_px = [u, v]             # robot base in the overhead image
+    corners_px = [[u, v], ...]   # interior corners, when not detected
+    outer_corners_px = [[u, v], ...]  # outside tape corners, likewise
     plane_z_m = 0.0              # table height in world, without depth
     demo_polygon_world = [[x, y], ...]  # where the pick demos reached
 """
@@ -57,7 +64,8 @@ PLANE_STRIDE = 4
 @dataclass(frozen=True)
 class PickArea:
     corners_px: NDArray[np.float64]
-    """(4, 2) interior corners, clockwise in the image from top left."""
+    """(4, 2) interior corners, clockwise on screen, first the one nearest
+    the robot base (from the top left when ``base_px`` is not set)."""
     outer_px: NDArray[np.float64] | None = None
     """(4, 2) outer corners of the tape, when detected in the image."""
     corners_world: NDArray[np.float64] | None = None
@@ -119,6 +127,12 @@ def order_corners(corners: ArrayLike) -> NDArray[np.float64]:
     points = points[np.argsort(angles)]
     start = int(np.argmin(points.sum(axis=1)))
     return np.roll(points, -start, axis=0)
+
+
+def start_at(corners: NDArray[np.float64], point: ArrayLike) -> NDArray:
+    """Same cyclic order, starting at the corner nearest ``point``."""
+    distances = np.linalg.norm(corners - np.asarray(point, float), axis=1)
+    return np.roll(corners, -int(np.argmin(distances)), axis=0)
 
 
 def _quad(contour: NDArray) -> NDArray[np.float64] | None:
@@ -404,6 +418,13 @@ def locate_pick_area(
         source = "config"
     else:
         return None
+    if outer is None and "outer_corners_px" in settings:
+        outer = order_corners(settings["outer_corners_px"])
+    base = settings.get("base_px")
+    if base is not None:
+        inner = start_at(inner, base)
+        if outer is not None:
+            outer = start_at(outer, base)
     region = outer if outer is not None else inner
     plane = camera_plane(
         depth_mm,

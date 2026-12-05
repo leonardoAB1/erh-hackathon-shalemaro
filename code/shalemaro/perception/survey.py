@@ -1,41 +1,48 @@
 """The overhead Survey: tray tags, the pick area and blocks, in world.
 
-``world`` comes from, in order:
+``world`` is the pick-area frame, set by the black tape:
 
-1. workspace tags listed in ``[workspace] tags`` (each with its world
-   pose; with one tag at the origin, world is that tag's frame),
-2. the camera pose saved in ``calibration.json``,
-3. the black square: origin at its centre, x along its first edge
-   (image top left to top right), z up from the table. Needs depth,
-4. none: poses stay in ``cam_overhead``.
+- origin at the interior tape corner nearest the robot base in the image
+  (``[pick_area] base_px``),
+- x along the interior edge to the next corner clockwise on screen,
+- z up from the table plane measured by depth, y = z cross x.
+
+It needs depth. Without depth, or when the square is not seen, the
+camera pose saved in ``calibration.json`` (``T_world_cam["overhead"]``)
+stands in; with neither, poses stay in ``cam_overhead``. Save
+``SurveyResult.T_world_cam`` after a good survey with depth
+(``handeye.with_camera``) so the fallback exists.
 
 Config, in ``station.toml``::
 
-    [workspace]
-    tags = [{ id = 0, x = 0.0, y = 0.0, z = 0.0, yaw = 0.0 }]
-
     [calibration]
-    gripper_tag = 5
+    gripper_tag = 5   # optional
 """
 
+import os
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
 
+from shalemaro.bench.paths import DATA_DIR_ENV, REPO_ROOT
 from shalemaro.config import CellConfig
 from shalemaro.contracts import Locator, Pose
 from shalemaro.orchestrator import Survey
-from shalemaro.perception.blocks import BrickCandidate, find_blocks
+from shalemaro.perception.blocks import (
+    BrickCandidate,
+    DepthReference,
+    find_blocks,
+    load_reference,
+)
 from shalemaro.perception.frames import (
     Transform,
     apply,
     compose,
     invert,
-    kabsch,
     make_transform,
     matrix_to_pose,
-    pose_to_matrix,
 )
 from shalemaro.perception.handeye import Calibration
 from shalemaro.perception.intrinsics import Intrinsics
@@ -43,13 +50,11 @@ from shalemaro.perception.pick_area import PickArea, locate_pick_area
 from shalemaro.perception.tags import (
     TagDetection,
     detect_tags,
-    tag_object_points,
 )
 
 WORLD = "world"
 CAMERA = "overhead"
 CAMERA_FRAME = "cam_overhead"
-WORLD_FROM_TAGS = "workspace_tags"
 WORLD_FROM_CALIBRATION = "calibration"
 WORLD_FROM_PICK_AREA = "pick_area"
 WORLD_FROM_CAMERA = "camera"
@@ -92,18 +97,14 @@ class SurveyResult:
         return self.tag_poses.get(self.gripper_tag)
 
 
-def workspace_tags(config: CellConfig) -> dict[int, Pose]:
-    """World pose of each fixed workspace tag."""
-    return {
-        int(item["id"]): Pose(
-            WORLD,
-            float(item.get("x", 0.0)),
-            float(item.get("y", 0.0)),
-            float(item.get("z", 0.0)),
-            float(item.get("yaw", 0.0)),
-        )
-        for item in config.raw.get("workspace", {}).get("tags", [])
-    }
+def load_depth_reference(config: CellConfig) -> DepthReference | None:
+    """``[pick_area] depth_reference``, relative to the data folder; None
+    when unset or not recorded yet."""
+    name = config.raw.get("pick_area", {}).get("depth_reference")
+    if not name:
+        return None
+    path = Path(os.environ.get(DATA_DIR_ENV, REPO_ROOT / "data")) / name
+    return load_reference(path) if path.exists() else None
 
 
 def tag_roles(config: CellConfig) -> dict[int, str]:
@@ -123,34 +124,19 @@ def gripper_tag_id(config: CellConfig) -> int | None:
     return None if value is None else int(value)
 
 
-def world_from_tags(
-    detections: list[TagDetection], known: dict[int, Pose], size_m: float
-) -> Transform | None:
-    """``T_world_cam`` from every seen workspace tag's corners."""
-    corners = tag_object_points(size_m)
-    cam_points, world_points = [], []
-    for tag in detections:
-        if tag.id not in known:
-            continue
-        cam_points.append(apply(tag.T_cam_tag, corners))
-        world_points.append(apply(pose_to_matrix(known[tag.id]), corners))
-    if not cam_points:
-        return None
-    return kabsch(np.vstack(cam_points), np.vstack(world_points))
-
-
 def world_from_pick_area(area: PickArea) -> Transform | None:
-    """A world frame on the black square, from its camera-frame corners."""
+    """``T_world_cam`` from the square's camera-frame corners: origin at
+    the first corner, x towards the second, z up from the table."""
     if area.corners_world is None:
         return None
     corners = area.corners_world
-    origin = corners.mean(axis=0)
+    origin = corners[0]
     x_axis = corners[1] - corners[0]
     x_axis /= np.linalg.norm(x_axis)
     across = corners[3] - corners[0]
     z_axis = np.cross(x_axis, across)
     z_axis /= np.linalg.norm(z_axis)
-    # z up from the table means towards the camera at the origin.
+    # z up from the table means towards the camera, at the camera origin.
     if z_axis @ origin > 0:
         z_axis = -z_axis
     y_axis = np.cross(z_axis, x_axis)
@@ -166,6 +152,7 @@ def analyse_frame(
     intrinsics: Intrinsics,
     config: CellConfig,
     calibration: Calibration | None = None,
+    reference: DepthReference | None = None,
 ) -> SurveyResult:
     """Tags, the pick area and blocks in one overhead frame."""
     settings = config.raw.get("pick_area", {})
@@ -176,28 +163,21 @@ def analyse_frame(
     stored = (
         None if calibration is None else calibration.T_world_cam.get(CAMERA)
     )
-    up_reference = stored if stored is not None else T_world_pick
+    candidates = (
+        (WORLD_FROM_PICK_AREA, T_world_pick),
+        (WORLD_FROM_CALIBRATION, stored),
+    )
+    source, T_world_cam = next(
+        ((name, T) for name, T in candidates if T is not None),
+        (WORLD_FROM_CAMERA, None),
+    )
     detections = detect_tags(
         color,
         intrinsics,
         family=config.tag_family,
         size_m=config.tag_size_m,
         depth_mm=depth_mm,
-        up_cam=None if up_reference is None else up_reference[2, :3],
-    )
-    candidates = (
-        (
-            WORLD_FROM_TAGS,
-            world_from_tags(
-                detections, workspace_tags(config), config.tag_size_m
-            ),
-        ),
-        (WORLD_FROM_CALIBRATION, stored),
-        (WORLD_FROM_PICK_AREA, T_world_pick),
-    )
-    source, T_world_cam = next(
-        ((name, T) for name, T in candidates if T is not None),
-        (WORLD_FROM_CAMERA, None),
+        up_cam=None if T_world_cam is None else T_world_cam[2, :3],
     )
     frame = CAMERA_FRAME if T_world_cam is None else WORLD
     area = area_cam
@@ -232,6 +212,7 @@ def analyse_frame(
             depth_mm=depth_mm,
             T_world_cam=T_world_cam,
             demo_polygon_world=settings.get("demo_polygon_world"),
+            reference=reference,
         )
     return SurveyResult(
         tags=detections,
@@ -252,10 +233,11 @@ def survey_frame(
     intrinsics: Intrinsics,
     config: CellConfig,
     calibration: Calibration | None = None,
+    reference: DepthReference | None = None,
 ) -> Survey:
     """What ``Cell.survey()`` returns for one overhead frame."""
     return analyse_frame(
-        color, depth_mm, intrinsics, config, calibration
+        color, depth_mm, intrinsics, config, calibration, reference
     ).survey
 
 
