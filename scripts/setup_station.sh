@@ -104,8 +104,10 @@ step "Physical AI Studio ($STUDIO_BRANCH) in $STUDIO_DIR"
 if [ ! -d "$STUDIO_DIR/.git" ]; then
     git clone --branch "$STUDIO_BRANCH" "$STUDIO_REPO" "$STUDIO_DIR"
 else
-    # The events patch changes a tracked file; take it out for the update.
+    # The events and targets patches change tracked files; take them out for
+    # the update.
     python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR" --revert
+    python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR" --revert
     git -C "$STUDIO_DIR" fetch -q origin "$STUDIO_BRANCH"
     git -C "$STUDIO_DIR" checkout -q "$STUDIO_BRANCH"
     git -C "$STUDIO_DIR" pull -q --ff-only
@@ -126,6 +128,8 @@ npm install
 "$STUDIO_DIR/application/backend/.venv/bin/python" \
     "$REPO_DIR/scripts/patch_studio_depth.py"
 python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR"
+# Joint targets and torque release for the HMI's classical skills.
+python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR"
 
 step "Anomalib with OpenVINO and XPU in $ANOMALIB_ENV"
 if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then

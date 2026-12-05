@@ -239,6 +239,68 @@ scripts/hmi.sh --fake     # fake cell on the station screen
   `steps.csv`, `cycles.csv` and `trials*.csv`. Keep `pixi run monitor`
   running (`scripts/studio.sh` does)
 
+## Studio bridge: the HMI drives the arm through Studio
+
+Studio owns the arm and the cameras. The HMI does not open the serial port
+itself: it holds one Studio runtime session
+(`ws://localhost:7860/api/projects/<project>/runtime/ws`) for the whole run,
+through `shalemaro.policy.studio.StudioSession`. That session claims the
+robot and the cameras, so **while the HMI runs, the Studio UI must not hold
+a session on the same robot** (no Studio page on the robot's runtime,
+recording or teleoperation). Close those pages before starting the HMI, and
+stop the HMI before using them again.
+
+The learned skills (`ActPolicySkill`) load a model with `load_model` and run
+it with `set_control`. The classical skills (`StudioArm`) need a control
+Studio does not have, added by `scripts/patch_studio_targets.py`:
+
+- a `targets` control: the follower moves towards joint targets at most
+  `max_step` per tick
+- a `set_targets` command for it
+- a `release_torque` command: torque off on the follower. Only on an
+  explicit request, never as part of the emergency stop: the arm goes limp
+  and falls. It stays limp until the environment is loaded again
+
+`setup_station.sh` applies it. To apply it by hand, at the station, with
+Studio's backend stopped:
+
+```
+cd ~/erh-hackathon-shalemaro
+git pull
+python3 scripts/patch_studio_targets.py ~/physical-ai-studio
+# then start Studio again (scripts/studio.sh)
+```
+
+It prints which files it patched, or `Already patched`. If Studio's code
+changed, it stops with "Studio's code changed" and touches nothing. To undo,
+and always before updating Studio:
+`python3 scripts/patch_studio_targets.py ~/physical-ai-studio --revert`.
+
+**Emergency stop** (`shalemaro.policy.studio.emergency_stop`) closes the
+session socket at once. It does not queue behind commands already sent.
+Studio tears the session down: it stops the running control and disconnects
+the follower, whose SO-101 driver holds the measured position with torque on.
+The arm stops where it is and stays up. Torque is deliberately left on,
+because a limp SO-101 falls onto the table along with whatever it holds.
+`release_torque` is a separate, explicit step on a live session, for when a
+person wants the arm limp. Park it low or keep a hand under it first.
+
+Studio's teardown waits for a session command that is already running. A
+`load_model` or `load_environment` in progress would therefore delay the stop
+by seconds. For that reason the bridge refuses loads (`BusyError`) while a
+control drives the arm, and the learned skill never loads a model during a
+run: models are loaded with `ActPolicySkill.prepare()` while idle. The arm's
+power switch is the last resort.
+
+Find the ids the HMI needs (project, saved environment, model) over Studio's
+REST API, with the helpers in `shalemaro.policy.studio`:
+
+```
+curl -s localhost:7860/api/projects                       # id, name
+curl -s localhost:7860/api/projects/<project>/environments  # saved ones
+curl -s localhost:7860/api/projects/<project>/models        # id, backends
+```
+
 ## Offline depth extraction
 
 Use the overhead depth recording and the RGB-depth alignment manifest. Build a
