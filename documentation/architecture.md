@@ -15,6 +15,46 @@ flowchart LR
 ```
 <!-- /diagram -->
 
+## Cycle state machine
+
+`shalemaro/orchestrator.py` runs one block per cycle. The run layer
+(ISA-88) is what the operator commands: Ready, Running, Paused, Stopped,
+Emergency stop, Fault. Auto mode loops until the pick area is empty; Step
+mode runs one cycle.
+
+<!-- diagram: cycle -->
+```mermaid
+stateDiagram-v2
+    [*] --> Survey
+    Survey --> Pick: block found
+    Survey --> [*]: area empty
+    Pick --> CheckGrasp
+    CheckGrasp --> Survey: missed
+    CheckGrasp --> Identify: holding
+    Identify --> Inspect
+    Inspect --> Decide
+    Decide --> Inspect: unsure
+    Decide --> Ask: still unsure
+    Decide --> Place: verdict
+    Ask --> Place
+    Place --> Home
+    Home --> Log
+    Log --> [*]
+```
+<!-- /diagram -->
+
+Pick, Place and Home run through the supervisor (`supervisor.py`): the
+learned skill (ACT, later a VLA) first, then the classical fallback (pose
+estimation and IK, or a taught pose) when a monitor fails it: timeout,
+stall, no grasp, block lost, out of reach, diverging, pose error. After
+three learned failures of a step in a run, the step goes to its fallback
+first. Every fallback is an event with its reason and is counted in
+`cycles.csv`.
+
+Stations, their tags and the rules live in `code/station.toml`. A tray's
+role follows its AprilTag, not its colour. The HMI reads `Snapshot`
+(`contracts.py`).
+
 ## Cameras
 
 | Camera | Device | Role |

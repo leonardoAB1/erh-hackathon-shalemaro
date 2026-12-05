@@ -1,0 +1,40 @@
+"""The one result the detector hands to the policy layer.
+
+No policy reads raw detector output (AGENTS.md): every detector turns its
+output into a ``DefectResult``.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+GOOD = "good"
+BAD = "bad"
+
+
+@dataclass
+class DefectResult:
+    label: str
+    """``good`` or ``bad``, from comparing ``score`` with ``threshold``."""
+    score: float
+    threshold: float
+    brick: str | None = None
+    camera: str = "inspect"
+    defect_type: str | None = None
+    """Kind of defect for a bad block, ``unknown`` if none matched."""
+    mask: np.ndarray | None = field(default=None, repr=False)
+    """Anomaly map or binary mask, same size as the crop."""
+    box: tuple[int, int, int, int] | None = None
+    """x, y, width, height of the defect region in the crop."""
+    model: str = ""
+    device: str = ""
+    precision: str = ""
+    latency_ms: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.label not in (GOOD, BAD):
+            raise ValueError(f"label must be {GOOD!r} or {BAD!r}")
+
+    def margin(self) -> float:
+        """Distance of the score from the threshold."""
+        return abs(self.score - self.threshold)

@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> Survey
+    Survey --> Pick: block found
+    Survey --> [*]: area empty
+    Pick --> CheckGrasp
+    CheckGrasp --> Survey: missed
+    CheckGrasp --> Identify: holding
+    Identify --> Inspect
+    Inspect --> Decide
+    Decide --> Inspect: unsure
+    Decide --> Ask: still unsure
+    Decide --> Place: verdict
+    Ask --> Place
+    Place --> Home
+    Home --> Log
+    Log --> [*]
