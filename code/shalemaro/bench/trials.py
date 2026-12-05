@@ -1,7 +1,9 @@
 """Per-block trial log, appended to `trials.csv` in the monitor folder.
 
 One row per block the cell handled: where it lay, what it really was, what
-the detector said, where it ended up.
+the detector said, where it ended up. For a defective block, the defect type
+it really has and the type the cell named (`unknown` when it matched no
+known type).
 """
 
 from dataclasses import asdict, dataclass, fields
@@ -14,6 +16,7 @@ from shalemaro.bench.timing import append_row
 TRIALS_FILE = "trials.csv"
 GOOD = "good"
 BAD = "bad"
+UNKNOWN_TYPE = "unknown"
 
 
 @dataclass
@@ -25,6 +28,8 @@ class Trial:
     grasp_attempts: int
     start_utc: datetime
     end_utc: datetime
+    true_type: str = ""
+    predicted_type: str = ""
     note: str = ""
 
 
