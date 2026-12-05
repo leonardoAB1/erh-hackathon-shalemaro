@@ -34,3 +34,32 @@ PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.bench \
     --results ~/shalemaro-data/lego-t1-dataset/results.csv \
     --dataset ~/shalemaro-data/lego-t1-dataset
 ```
+
+### Scoring on other teams' data
+
+External data lives apart from ours, in `~/shalemaro-data/external/<source>/`
+(see `documentation/architecture.md`, "Data from other teams"). Import
+Quad Core's wrist camera frames, check the contact sheets in
+`external/quadcore/review/`, copy the right cycles from
+`labels.proposed.json` to `labels.json` (`"brick": null` for a brick that
+is not in our kit, `"defect": true` for a defective one) and run again:
+
+```
+PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.external \
+    quadcore-good --src <so101_brick_anomaly> --data ~/shalemaro-data
+PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.external \
+    quadcore-episodes --src <so101_pick_and_show> --data ~/shalemaro-data
+```
+
+Score our models on their real defects. `--source` is required for any
+dataset other than ours, so its scores get their own keys in the card:
+
+```
+PYTHONPATH=. ~/anomalib-env/bin/python -m shalemaro.detect.bench \
+    --models ~/shalemaro-data/models/anomalib --camera gripper \
+    --dataset ~/shalemaro-data/external/quadcore \
+    --defect-split test/defect_real --source quadcore
+```
+
+A model trained on ours plus theirs is exported to
+`~/shalemaro-data/models/anomalib-mixed/`, never over the ours-only IR.

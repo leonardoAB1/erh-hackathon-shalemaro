@@ -80,6 +80,29 @@ the ACT set once the loop works.
 Anomalib trained on good blocks only, with augmentation, on crops of about
 150 px from the side camera. Output per block: label, score and mask.
 
+### Data from other teams
+
+Two teams at the challenge published open (apache-2.0) data of a Duplo kit
+like ours. Team Quad Core's is the useful one for the detector:
+
+| Dataset | Content | Use |
+|---|---|---|
+| `1clarkj/so101_brick_anomaly` | good-only frames, wrist and side camera | more `train/good` (wrist only) |
+| `1clarkj/so101_pick_and_show` | 221 episodes; cycles in episodes 0-96 include defective bricks | real defects, `test/defect_real` |
+| `sjain254/final_erh_dataset` | 330 inspect and place episodes | policy data, not used yet |
+
+`shalemaro.detect.external` turns their wrist camera frames into our
+224 px crops. Their side camera does not crop cleanly (plates and
+cardboard), and their kit differs from ours (their lime brick is 2x2), so
+a person names the brick of each cycle in `labels.json` after looking at
+the review contact sheets.
+
+The sources never mix on disk: ours is `lego-t1-dataset`, theirs is
+`external/quadcore/` with a `SOURCE.json` and a `manifest.csv`. Our models
+train on our data only. A model that also uses theirs goes in
+`models/anomalib-mixed/`, and the bench reports scores per source
+(`quadcore_test_F1` next to our `test_F1`), never pooled.
+
 ## Defect type
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
