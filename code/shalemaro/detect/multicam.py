@@ -8,7 +8,12 @@ furthest above its threshold: one bad view makes the brick bad, the same
 are kept in ``DefectResult.views``. A camera without a frame, or an
 extra camera without a model for the brick, is skipped.
 
-``identify`` uses the first camera (the inspect camera).
+A view the detector could not judge (``defect_type`` in ``SKIPPED``)
+only decides when no camera judged the brick.
+
+``identify`` uses the first camera (the inspect camera). Its detector
+is the HMI's active anomaly model; each extra camera keeps the
+candidate named for it in ``station.toml``.
 
 ``[inspect.extra_cameras]`` in ``station.toml`` maps more cameras to
 their stream of ``fusion.yaml``::
@@ -23,7 +28,7 @@ from typing import Any
 import numpy as np
 
 from shalemaro.detect.cell_parts import NoFrameError
-from shalemaro.detect.result import DefectResult
+from shalemaro.detect.result import SKIPPED, DefectResult
 
 EXTRA_CAMERAS = "extra_cameras"
 
@@ -75,7 +80,11 @@ class MultiInspector:
             results[camera] = result
         if not results:
             raise NoFrameError("no frame from any inspect camera")
-        worst = max(results.values(), key=severity)
+        # A view the detector could not judge (no brick, blur, ...) has
+        # score == threshold: it must not outrank a judged good view. With
+        # no judged view, the unjudged result stands (labelled bad).
+        judged = [r for r in results.values() if r.defect_type not in SKIPPED]
+        worst = max(judged or list(results.values()), key=severity)
         worst.views = {
             camera: (r.score, r.threshold) for camera, r in results.items()
         }
