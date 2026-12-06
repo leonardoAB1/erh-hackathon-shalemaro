@@ -14,6 +14,7 @@ import { recordMetrics, renderPerformance } from './perf'
 import { bannerAlarm, renderShell, renderSnapshot } from './render'
 import { state, type View } from './state'
 import { renderTests, setupTests, testAct } from './tests'
+import { renderWeekend, weekendView } from './weekend'
 import type { Command } from './types'
 import { Link } from './ws'
 
@@ -80,6 +81,8 @@ function setView(view: View): void {
   }
   schedule('snapshot')
   schedule('metrics')
+  weekendView(view === 'weekend')
+  if (view === 'weekend') requestAnimationFrame(renderWeekend)
 }
 
 function updateThemeLabel(): void {

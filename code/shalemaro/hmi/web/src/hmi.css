@@ -561,12 +561,14 @@ button:disabled {
 .main[data-view='process'] .view-process,
 .main[data-view='performance'] .view-performance,
 .main[data-view='alarms'] .view-alarms,
-.main[data-view='tests'] .view-tests { display: flex; }
+.main[data-view='tests'] .view-tests,
+.main[data-view='weekend'] .view-weekend { display: flex; }
 
 .view-process { height: 100%; }
 
 .view-performance,
 .view-tests,
+.view-weekend,
 .view-alarms {
   flex-direction: column;
   gap: 1rem;
@@ -1529,6 +1531,278 @@ button:disabled {
   padding: 0 0.5rem;
   font-size: var(--text-xs);
 }
+
+/* ------------------------------------------------------------- weekend */
+
+/* Phase bands: four muted categorical hues, the only color in the view
+   besides the accent. Validated light and dark (dataviz palette). */
+:root {
+  --ph-recording: #257de0;
+  --ph-training: #f47230;
+  --ph-policy: #00b894;
+  --ph-loop: #6a4ce2;
+  --ph-alpha: 0.16;
+}
+
+[data-theme='dark'] {
+  --ph-recording: #338ced;
+  --ph-training: #e76624;
+  --ph-policy: #00a888;
+  --ph-loop: #9887ef;
+  --ph-alpha: 0.22;
+}
+
+/* The weekend is a presentation: the charts take the cameras' column. */
+.work-grid:has(.main[data-view='weekend']) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'main' 'run';
+}
+
+.work-grid:has(.main[data-view='weekend']) .cams-col { display: none; }
+
+.wk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.wk-scores {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+}
+
+.wk-total b {
+  font-size: var(--text-big);
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-rings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 0.75rem;
+}
+
+.wk-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.wk-ring svg { width: 4.75rem; height: 4.75rem; }
+.wk-ring .track { fill: none; stroke: var(--soft); stroke-width: 7; }
+.wk-ring .fill { fill: none; stroke: var(--accent); stroke-width: 7; }
+
+.wk-ring text {
+  fill: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.wk-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin-top: 0.75rem;
+}
+
+.wk-crit {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.wk-crit td { padding: 0.25rem 0.375rem 0.25rem 0; }
+.wk-crit td:first-child { white-space: nowrap; }
+.wk-crit .num,
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wk-meter { width: 45%; }
+
+.wk-meter span {
+  display: block;
+  height: 0.5rem;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+
+.wk-delta { color: var(--mute); font-size: var(--text-sm); }
+.wk-delta.up { color: var(--ink); font-weight: 600; }
+.wk-delta.down { color: var(--warn); font-weight: 600; }
+
+.wk-day .mute.small { margin-top: 0.5rem; }
+
+.wk-story {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+}
+
+.wk-stat { padding: 0.75rem 1rem; }
+.wk-stat .t { color: var(--mute); font-size: var(--text-sm); }
+
+.wk-stat .v {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.wk-stat .v b {
+  font-size: var(--text-big);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-stat .u { color: var(--mute); font-size: var(--text-sm); }
+
+.wk-stat .s {
+  color: var(--mute);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.wk-timeline { position: relative; }
+
+.wk-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.wk-chart-head:first-child { margin-top: 0; }
+
+.wk-chart-head h3 {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.wk-read {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--mute);
+  font-size: var(--text-xs);
+}
+
+.wk-key::before {
+  content: '';
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+}
+
+.wk-key.l1::before { height: 2px; background: var(--accent); }
+.wk-key.l2::before { height: 2px; background: var(--draw); }
+.wk-key.ph-recording::before { background: var(--ph-recording); }
+.wk-key.ph-training::before { background: var(--ph-training); }
+.wk-key.ph-policy::before { background: var(--ph-policy); }
+.wk-key.ph-loop::before { background: var(--ph-loop); }
+
+.wk-chart { display: block; overflow: visible; }
+
+.wk-chart text,
+.wk-small text {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+
+.wk-axis,
+.wk-lane,
+.wk-group { fill: var(--mute); }
+
+.wk-lane { text-anchor: end; font-size: 0.6875rem; }
+.wk-group { font-weight: 700; }
+.wk-grid { stroke: var(--line); stroke-width: 1; }
+
+.wk-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.wk-line.l1 { stroke: var(--accent); }
+.wk-line.l2 { stroke: var(--draw); stroke-width: 1.5; }
+.wk-band.l1 { fill: var(--accent); fill-opacity: 0.16; stroke: none; }
+.wk-ref { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.wk-ref-label { fill: var(--mute); }
+
+.wk-day-line {
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.wk-day-label { fill: var(--mute); font-weight: 600; }
+
+.ph rect { fill-opacity: var(--ph-alpha); }
+.ph-recording rect { fill: var(--ph-recording); }
+.ph-training rect { fill: var(--ph-training); }
+.ph-policy rect { fill: var(--ph-policy); }
+.ph-loop rect { fill: var(--ph-loop); }
+
+/* The phase lane on top shows the phases at full strength. */
+.wk-chart:first-of-type .ph rect { fill-opacity: 0.85; }
+.wk-chart:first-of-type .ph.cloud rect { fill-opacity: 0.4; }
+.wk-chart:first-of-type .ph.cloud text { fill: var(--ink); }
+.wk-key.cloud::before { opacity: 0.4; }
+.ph text { fill: #fff; font-size: 0.6875rem; pointer-events: none; }
+
+.wk-cross {
+  display: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.wk-timeline.hovering .wk-cross { display: inline; }
+
+.wk-tip {
+  position: absolute;
+  top: 0;
+  display: none;
+  max-width: 22rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+
+.wk-timeline.hovering .wk-tip { display: block; }
+
+.wk-models {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+
+.wk-model h3 { font-size: var(--text-sm); }
+.wk-small { display: block; width: 100%; height: auto; }
+.wk-val circle { fill: var(--card); stroke: var(--ink); stroke-width: 1.5; }
+
+.wk-bar rect { fill: var(--accent); }
+.wk-bar.weak rect { fill: var(--draw); }
+.wk-bar .wk-axis { fill: var(--ink); }
+.wk-whisker { stroke: var(--ink); stroke-width: 1.5; }
+.card-title .small { font-weight: 400; }
+.wk-bar-value { fill: var(--accent-ink); font-weight: 700; }
+.wk-bar.weak .wk-bar-value { fill: var(--card); }
 
 /* ------------------------------------------------------------- dialogs */
 
