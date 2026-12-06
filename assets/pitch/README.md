@@ -1,10 +1,12 @@
 # Shalemaro pitch
 
-The nine slides introduce the picking task and edge deployment goal, explain
-the adaptability and safety challenges and the sorting loop, highlight object
-detection, VLA and Anomalib, describe how we recorded SmolVLA
-demonstrations, cover the inspection datasets, brick detection and anomaly
-scoring, and close with the live demo. See the
+The thirteen slides introduce the picking task and edge deployment goal,
+explain the adaptability and safety challenges and the sorting loop,
+highlight object detection, VLA and Anomalib, describe how we recorded
+SmolVLA demonstrations, trained in the cloud and tuned training and
+inference, cover the inspection datasets, brick detection and anomaly
+scoring, show how calibration and IK place the brick with minimum-jerk
+motion, compare inference time per device, and close with the live demo. See the
 [inspection methodology and station results](../../documentation/anomaly-detection.md)
 for the underlying measurements.
 
@@ -28,6 +30,10 @@ Replace `google-chrome` with your Chromium executable if needed. The
 browser's **Print** → **Save as PDF** dialog also works. Disable headers and
 footers and enable background graphics.
 
-The third and fourth slides use a left-to-right Mermaid render of the
-[Cycle state machine](../../documentation/diagrams/cycle.mmd). The fourth slide
-adds transparent overlays for object detection, VLA and Anomalib.
+The third slide uses a left-to-right Mermaid render of the
+[Cycle state machine](../../documentation/diagrams/cycle.mmd). It adds
+transparent overlays for object detection, VLA and Anomalib.
+
+The placing slide uses an overhead overlay from the first calibration run
+(`calib-overhead.png`). Runtime numbers come from
+[architecture.md](../../documentation/architecture.md).

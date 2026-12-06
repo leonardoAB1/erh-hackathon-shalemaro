@@ -10,12 +10,16 @@
   <nav aria-label="Slides">
     <a href="#intro">Intro</a>
     <a href="#supervision">Challenges</a>
-    <a href="#solution">Solution</a>
     <a href="#solution-components">Components</a>
     <a href="#vla-training">VLA training</a>
+    <a href="#training">Data and cloud</a>
+    <a href="#optim">Optimisations</a>
     <a href="#inspection-data">Inspection data</a>
     <a href="#brick-detection">Brick detection</a>
     <a href="#anomaly-detection">Defect scoring</a>
+    <a href="#place">Placing</a>
+    <a href="#motion">Motion</a>
+    <a href="#runtime">Runtime</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -71,26 +75,6 @@
                     with a question mark above the gripper">
         </div>
       </div>
-    </section>
-
-    <section class="slide" id="solution" aria-labelledby="solution-title">
-      <h2 id="solution-title">Our solution</h2>
-      <!-- diagram: cycle -->
-      <div class="cycle-diagram" role="region" aria-label="Cycle state machine"
-           tabindex="0">
-        <img src="architecture-cycle.png" width="2400" height="304"
-             alt="Start at Survey. If the area is empty, end. If a block is
-                  found, Pick then CheckGrasp. A missed grasp returns to
-                  Survey. If holding, Identify, Inspect, then Decide.
-                  An unsure verdict returns to Inspect. If still unsure,
-                  Ask, then Place. A verdict goes directly to Place.
-                  After Place, go Home, then Log and end.">
-      </div>
-      <!-- /diagram -->
-      <p class="cycle-end">
-        After placement, go Home and log the cycle. Auto repeats until
-        the pick area is empty. Step runs one cycle.
-      </p>
     </section>
 
     <section class="slide" id="solution-components"
@@ -151,6 +135,83 @@
             In later rounds, we added clutter and more bricks, rotated the
             target brick and slightly varied the gripper's approach.
           </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" id="training" aria-labelledby="training-title">
+      <h2 id="training-title">Data in Studio, training in the cloud</h2>
+      <div class="stats">
+        <div>
+          <p class="big">146</p>
+          <p><strong>demos recorded in Studio</strong></p>
+          <p class="note">88,337 frames, 3 cameras, 30 fps</p>
+        </div>
+        <div>
+          <p class="big">2.4 h</p>
+          <p><strong>SmolVLA on a cloud H100</strong></p>
+          <p class="note">15 epochs, 9,195 steps (Modal)</p>
+        </div>
+        <div>
+          <p class="big">9-13 h</p>
+          <p><strong>same run on the laptop</strong></p>
+          <p class="note">GPU, 3.5 to 5 s per step</p>
+        </div>
+      </div>
+      <div class="cams">
+        <figure>
+          <img src="cam-overhead.jpg" width="640" height="480"
+               alt="Overhead camera: arm over the pick area, both bins">
+          <figcaption>overhead</figcaption>
+        </figure>
+        <figure>
+          <img src="cam-inspect.jpg" width="640" height="480"
+               alt="Side camera: gripper closing on a pink brick">
+          <figcaption>side</figcaption>
+        </figure>
+        <figure>
+          <img src="cam-gripper.jpg" width="640" height="480"
+               alt="Wrist camera: pink brick between the jaws">
+          <figcaption>wrist</figcaption>
+        </figure>
+      </div>
+      <!-- Speaker notes: teleoperated demos in Physical AI Studio, LeRobot
+           format, backed up to Hugging Face. SmolVLA fine-tuned and ACT
+           trained from scratch on Modal. Not local: too slow, and training
+           would block the robot, recording and inference. Models import
+           back into Studio and run on the laptop with OpenVINO. -->
+    </section>
+
+    <section class="slide" id="optim" aria-labelledby="optim-title">
+      <h2 id="optim-title">What made it work</h2>
+      <div class="optim">
+        <div class="box">
+          <h3>Training</h3>
+          <ul>
+            <li><strong>bf16 mixed:</strong> fp32 range, half the memory;
+              fp16 overflows, fp32 is slower</li>
+            <li><strong>Fine-tune, don't restart:</strong> from the last
+              model, vision encoder frozen</li>
+            <li><strong>Colour-only augmentation:</strong> cameras are
+              fixed, flips would break actions</li>
+            <li><strong>Keep the best by action error,</strong> not loss
+              (our Studio PR)</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Inference</h3>
+          <ul>
+            <li><strong>No start noise:</strong> leftover noise made the
+              arm shake, now smooth</li>
+            <li><strong>Async chunks at 30 Hz:</strong> next chunk asked
+              halfway, the arm never waits</li>
+            <li><strong>OpenVINO on the GPU:</strong> 78 ms instead of
+              2 s on the CPU</li>
+            <li><strong>Start from the rest pose:</strong> the same pose
+              as every demo</li>
+            <li><strong>FP16, fixed input shapes:</strong> one model runs on
+              CPU, GPU or NPU</li>
+          </ul>
         </div>
       </div>
     </section>
@@ -243,6 +304,95 @@
       <p class="note">
         Offline crop validation reached 0.87 to 0.93 AUROC across the best
         model per camera, with 24 to 25 defective crops per view.
+      </p>
+    </section>
+
+    <section class="slide" id="place" aria-labelledby="place-title">
+      <h2 id="place-title">Placing: the bin from one camera frame</h2>
+      <div class="place">
+        <img src="calib-overhead.png" width="640" height="480"
+             alt="Overhead camera view: the arm, the orange bin with its
+                  AprilTag, the ChArUco board and the calibrated gripper
+                  axes drawn on the tip">
+        <div>
+          <ol class="steps">
+            <li><strong>Calibrate once:</strong> ChArUco sheet, 20 poses</li>
+            <li><strong>See the tag:</strong> green good, orange bad</li>
+            <li><strong>Pixel to table:</strong> a ray onto the table</li>
+            <li><strong>IK:</strong> joint angles closest to now</li>
+          </ol>
+          <p class="big">1 cm</p>
+          <p class="note">calibration error, no measuring tape</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" id="motion" aria-labelledby="motion-title">
+      <h2 id="motion-title">Smooth motion, then back to the VLA</h2>
+      <div class="motion">
+        <svg viewBox="0 0 760 330" role="img"
+             aria-label="Joint speed over one move: constant speed jumps
+                         up and down at once, minimum-jerk speed rises and
+                         falls smoothly from zero">
+          <line x1="40" y1="250" x2="720" y2="250" stroke="#849d91"
+                stroke-width="2"/>
+          <path d="M40,250 L40,149 L720,149 L720,250" fill="none"
+                stroke="#849d91" stroke-width="3" stroke-dasharray="10 8"/>
+          <path d="M40,250 L51,249 L63,247 L74,243 L85,238 L97,232 L108,225
+                L119,218 L131,209 L142,201 L153,191 L165,182 L176,172
+                L187,162 L199,153 L210,143 L221,134 L233,125 L244,116
+                L255,108 L267,100 L278,93 L289,86 L301,80 L312,75 L323,70
+                L335,67 L346,64 L357,62 L369,60 L380,60 L391,60 L403,62
+                L414,64 L425,67 L437,70 L448,75 L459,80 L471,86 L482,93
+                L493,100 L505,108 L516,116 L527,125 L539,134 L550,143
+                L561,153 L573,162 L584,172 L595,182 L607,191 L618,201
+                L629,209 L641,218 L652,225 L663,232 L675,238 L686,243
+                L697,247 L709,249 L720,250"
+                fill="none" stroke="#205c45" stroke-width="6"
+                stroke-linecap="round"/>
+          <text x="380" y="40" text-anchor="middle" font-weight="bold"
+                fill="#171b19">minimum-jerk: eases in and out</text>
+          <text x="380" y="200" text-anchor="middle"
+                fill="#4e5b53">constant speed: sudden start and stop</text>
+          <text x="40" y="292" fill="#4e5b53">start</text>
+          <text x="720" y="292" text-anchor="end" fill="#4e5b53">stop</text>
+          <text x="380" y="324" text-anchor="middle"
+                fill="#4e5b53">joint speed over one move</text>
+        </svg>
+        <ul class="facts">
+          <li><strong>Minimum-jerk path:</strong> zero speed and
+            acceleration at every stop</li>
+          <li><strong>Squeeze check:</strong> nothing held? Skip the bin,
+            go home</li>
+          <li><strong>Ends in the VLA rest pose:</strong> the next pick
+            starts where its demos started</li>
+        </ul>
+      </div>
+      <p class="takeaway">Learn what is hard, compute what is solved.</p>
+    </section>
+
+    <section class="slide" id="runtime" aria-labelledby="runtime-title">
+      <h2 id="runtime-title">Every model on its fastest chip</h2>
+      <div class="stats">
+        <div>
+          <p class="big">4 ms</p>
+          <p><strong>ACT pick policy, GPU</strong></p>
+          <p class="note">CPU 59 ms, NPU 8 ms</p>
+        </div>
+        <div>
+          <p class="big">78 ms</p>
+          <p><strong>SmolVLA, 50 actions, GPU</strong></p>
+          <p class="note">25 times faster than CPU (1.9 s)</p>
+        </div>
+        <div>
+          <p class="big">10 ms</p>
+          <p><strong>Defect check per frame, GPU</strong></p>
+          <p class="note">10 times faster than CPU (100 ms)</p>
+        </div>
+      </div>
+      <p class="source">
+        Inference only, measured on the Core Ultra X9 388H with OpenVINO
+        (documentation/architecture.md).
       </p>
     </section>
 
