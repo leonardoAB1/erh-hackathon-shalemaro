@@ -172,6 +172,8 @@ class Block:
     """Brick type guessed from colour and size, if any."""
     in_demo_area: bool = True
     """False when it lies outside what the pick demos covered."""
+    color: str | None = None
+    """Overhead colour family, or unknown if the sample was rejected."""
 
 
 @dataclass

@@ -282,5 +282,9 @@ def draw_overlay(
         box = cv2.boxPoints(block.rect_px)
         cv2.polylines(out, [np.round(box).astype(np.int32)], True, color, 1)
         u, v = block.center_px
-        label(block.brick, (u + 8, v), color)
+        text = block.color
+        brick = block.fallback_brick
+        if brick is not None:
+            text = f"{text} ({brick})"
+        label(text, (u + 8, v), color)
     return out

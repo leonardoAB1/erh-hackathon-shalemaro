@@ -178,6 +178,9 @@ def test_colored_blocks_are_classified_and_placed() -> None:
     ]
     pink = next(b for b in found if b.brick == "pink_long")
     assert pink.source == "color"
+    blue = next(b for b in found if b.brick == "blue_short")
+    assert blue.block(0).color == "blue"
+    assert blue.block(0).brick is None
     assert pink.pose.z == pytest.approx(0.0, abs=1e-6)
     # 32 px along image x is world x: yaw 0 (or pi, folded to 0).
     assert abs(pink.pose.yaw) < 0.1
@@ -199,6 +202,36 @@ def test_depth_blocks_split_touching_colors() -> None:
     assert sorted(b.color for b in found) == ["blue", "pink"]
     assert all(b.source == "depth" for b in found)
     assert all(b.pose.z == pytest.approx(0.02, abs=0.003) for b in found)
+
+
+@pytest.mark.parametrize("use_depth", [False, True])
+def test_ambiguous_candidate_keeps_pose_without_a_brick_id(
+    use_depth: bool,
+) -> None:
+    image = blank()
+    corners = draw_square(image)
+    cx, cy = corners.mean(axis=0).astype(int)
+    # Saturated, but nearly equidistant from the red and yellow references.
+    hsv = np.array([[[12, 255, 200]]], np.uint8)
+    color = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0]
+    region = np.s_[cy - 8 : cy + 8, cx - 16 : cx + 16]
+    image[region] = color
+    depth = None
+    if use_depth:
+        table = int(CAMERA_HEIGHT_M * 1000)
+        depth = np.full((HEIGHT, WIDTH), table, np.uint16)
+        depth[region] = table - 20
+    area = locate_pick_area(image, K, depth_mm=depth, T_world_cam=T_WORLD_CAM)
+    (candidate,) = find_blocks(
+        image, area, K, depth_mm=depth, T_world_cam=T_WORLD_CAM
+    )
+    assert candidate.source == ("depth" if use_depth else "color")
+    assert candidate.color == "unknown"
+    assert candidate.brick is None
+    block = candidate.block(0)
+    assert block is not None
+    assert block.color == "unknown"
+    assert block.brick is None
 
 
 def test_survey_reports_tray_tags_area_and_blocks_in_world() -> None:
@@ -232,10 +265,52 @@ def test_survey_reports_tray_tags_area_and_blocks_in_world() -> None:
     assert survey.pick_area.y == pytest.approx(-SQUARE_INNER_M / 2, abs=0.004)
     assert survey.pick_area.yaw == pytest.approx(0.0, abs=0.02)
     assert [b.brick for b in survey.blocks] == ["pink_long"]
+    assert [b.color for b in survey.blocks] == ["pink"]
     assert survey_frame(image, depth, K, config) == survey
     overlay = draw_overlay(image, result)
     assert overlay.shape == image.shape
     assert not np.array_equal(overlay, image)
+
+
+def test_mock_overhead_stream_renders_identified_colour(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from shalemaro.hmi.fake import survey_preview
+    from shalemaro.hmi.server import jpeg_frame
+    from shalemaro.perception.cameras import (
+        OVERHEAD,
+        add_overlay,
+        remove_overlay,
+    )
+
+    image = blank()
+    cx, cy = draw_square(image).mean(axis=0)
+    draw_brick(image, (cx, cy), (32, 16), 0.0, "pink")
+
+    class Camera:
+        name = OVERHEAD
+        fps = 30.0
+
+        def latest(self) -> np.ndarray:
+            return image
+
+    config = load()
+    config.raw["pick_area"] = {}
+    overlay = survey_preview(config)
+    put_text = cv2.putText
+    labels: list[str] = []
+
+    def record_label(frame: np.ndarray, text: str, *args: object) -> None:
+        labels.append(text)
+        put_text(frame, text, *args)
+
+    monkeypatch.setattr(cv2, "putText", record_label)
+    add_overlay(OVERHEAD, overlay)
+    try:
+        assert jpeg_frame(OVERHEAD, Camera()).startswith(b"\xff\xd8")
+    finally:
+        remove_overlay(OVERHEAD, overlay)
+    assert "pink (pink_long)" in labels
 
 
 def test_survey_falls_back_to_the_saved_camera_pose() -> None:
