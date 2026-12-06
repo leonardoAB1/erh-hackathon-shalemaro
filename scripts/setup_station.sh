@@ -130,6 +130,9 @@ npm install
 python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR"
 # Joint targets and torque release for the HMI's classical skills.
 python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR"
+# Scalable SmolVLA start noise (stops the arm jitter, see vla-training.md).
+"$STUDIO_DIR/application/backend/.venv/bin/python" \
+    "$REPO_DIR/scripts/patch_studio_noise.py"
 
 step "Anomalib with OpenVINO and XPU in $ANOMALIB_ENV"
 if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then

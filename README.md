@@ -33,8 +33,70 @@ pixi install
 pixi run test
 ```
 
+## Where things are
+
+```
+code/shalemaro/     our Python library (perception, detect, policy, hmi, bench)
+code/tests/         offline tests (pixi run test)
+scripts/            things you run: setup, Studio patches, Modal training
+documentation/      setup, architecture, VLA training
+~/shalemaro-data/   all data on the station (not in git, backed up to HF)
+```
+
+## Common tasks
+
+All on the station. `PY=~/physical-ai-studio/application/backend/.venv/bin/python`
+(Studio's python) unless noted.
+
+**Train a pick policy on Modal** (SmolVLA from our model, or ACT from scratch).
+Dataset and model ids are the folder names in `~/shalemaro-data/studio/`.
+Details: [documentation/vla-training.md](documentation/vla-training.md).
+
+```bash
+DATASET=<dataset id> BASE=~/shalemaro-data/studio/models/<id>/model.ckpt \
+  RUN=smolvla-ft3 EPOCHS=10 bash scripts/modal_train.sh       # SmolVLA
+DATASET=<dataset id> POLICY=act RUN=act-pick EPOCHS=10 bash scripts/modal_train.sh
+bash scripts/modal_status.sh <RUN>                             # progress
+DS_ID=<dataset id> BASE_ID=<parent model id> VER=<n> \
+  bash scripts/modal_finish.sh <RUN>                           # into Studio
+```
+
+Then in Studio: Models → `<RUN>` → Run model → OpenVINO → GPU, task
+`pick up the lego brick`, start from the rest pose. Best model so far:
+`smolvla-ft` (val action error 6.45). Modal runs are in workspace
+`leonardo-acha`; stop one with `$PY -m modal app stop -y <app id>`.
+
+**Arm jitter with SmolVLA**: set the start noise (0 = none, 1 = original),
+then reload the model in Studio:
+
+```bash
+$PY scripts/patch_studio_noise.py ~/shalemaro-data/studio/models/<id> --scale 0
+```
+
+**Calibrate the cameras** (Studio stopped; moves the arm). From `code/`.
+Details: [perception/calib](code/shalemaro/perception/calib/README.md).
+
+```bash
+$PY -m shalemaro.perception.calib.calib check     # board visible?
+$PY -m shalemaro.perception.calib.calib capture   # ~15 poses, SPACE saves
+$PY -m shalemaro.perception.calib.calib solve     # -> calib.json
+```
+
+**Brick inspection (AnomalyDINO)**, with `~/anomalib-env`. From `code/`.
+Details: [detect/anomalydino](code/shalemaro/detect/anomalydino/README.md).
+
+```bash
+A="env PYTHONPATH=. $HOME/anomalib-env/bin/python"
+$A -m shalemaro.detect.anomalydino.make_dataset                # crops per brick
+$A -m shalemaro.detect.anomalydino.benchmark --models anomalydino
+```
+
+Latency at 224×224: iGPU FP16 3 ms, NPU 37 ms, CPU 42 ms.
+
 ## Read next
 
+- [documentation/studio-contributions.md](documentation/studio-contributions.md):
+  our two fixes to Physical AI Studio (best epoch, Modal from a base model)
 - [AGENTS.md](AGENTS.md): rules for everyone working here, human or agent
 - [documentation/challenge.md](documentation/challenge.md): brief, judging,
   hardware, schedule, links to Physical AI Studio and Anomalib

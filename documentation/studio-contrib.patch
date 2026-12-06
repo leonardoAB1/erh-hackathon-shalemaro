@@ -1,0 +1,594 @@
+diff --git a/application/backend/src/runtime_session/controls/model.py b/application/backend/src/runtime_session/controls/model.py
+index 2f8113c2..83863254 100644
+--- a/application/backend/src/runtime_session/controls/model.py
++++ b/application/backend/src/runtime_session/controls/model.py
+@@ -55,6 +55,7 @@ class ModelControl(Control):
+         if model.inputs.tasks and config.task not in model.inputs.tasks:
+             raise ValueError(f"Pick one of the model's tasks: {', '.join(model.inputs.tasks)}")
+         super().__init__(store, config, name="ModelControl", hz=config.hz)
++        model.noise_scale = config.noise_scale
+         execution = (
+             AsyncExecution(request_threshold=config.execution.request_threshold)
+             if config.execution.mode == "async"
+diff --git a/application/backend/src/runtime_session/model.py b/application/backend/src/runtime_session/model.py
+index 4db2b59b..dfe9b3da 100644
+--- a/application/backend/src/runtime_session/model.py
++++ b/application/backend/src/runtime_session/model.py
+@@ -106,6 +106,7 @@ class ProcessModel:
+         self.backend = backend
+         self.device = device
+         self.inputs = model_inputs(export_dir, store.spec)
++        self.noise_scale = 1.0
+         self._worker = ModelWorker(
+             export_dir,
+             backend=backend,
+@@ -170,7 +171,9 @@ class ProcessModel:
+         """
+         task = observation.get(model_rpc.TASK)
+         request = InferRequest(
+-            state=np.asarray(observation[model_rpc.STATE])[0].tolist(), task=task[0] if task else None
++            state=np.asarray(observation[model_rpc.STATE])[0].tolist(),
++            task=task[0] if task else None,
++            noise_scale=self.noise_scale,
+         )
+         chunk = self._loaded_bus().request_sync(model_rpc.INFER, request, ActionChunk, timeout=_INFER_S)
+         return np.asarray(chunk.actions, dtype=np.float32)
+diff --git a/application/backend/src/schemas/job.py b/application/backend/src/schemas/job.py
+index b52343e7..f32e9dfa 100644
+--- a/application/backend/src/schemas/job.py
++++ b/application/backend/src/schemas/job.py
+@@ -215,6 +215,10 @@ class TrainJobPayloadBase(BaseModel):
+         default=False,
+         description="Apply the default image augmentation pipeline to training images",
+     )
++    keep_best_by: Literal["val/loss", "val/action_error"] = Field(
++        default="val/loss",
++        description="Validation metric that picks the saved epoch (lowest wins). val/action_error is the joint error.",
++    )
+     lora_enabled: bool = Field(
+         default=False,
+         description=(
+diff --git a/application/backend/src/schemas/runtime_session.py b/application/backend/src/schemas/runtime_session.py
+index cbad136f..aae58cb1 100644
+--- a/application/backend/src/schemas/runtime_session.py
++++ b/application/backend/src/schemas/runtime_session.py
+@@ -58,6 +58,9 @@ class ModelControlConfig(BaseModel):
+     type: Literal["model"] = "model"
+     task: str = ""
+     """What the model is asked to do, for a policy that takes a task."""
++    noise_scale: float = Field(
++        1, ge=0, le=1, description="Scales a flow-matching policy's start noise; lower is smoother and less varied"
++    )
+     hz: float = Field(30, gt=0, le=500, description="How often an action is taken from the model's queue")
+     execution: ExecutionConfig = ExecutionConfig()
+     grace_s: float = Field(
+diff --git a/application/backend/src/services/training_backends/local.py b/application/backend/src/services/training_backends/local.py
+index 5f6f0822..8d044454 100644
+--- a/application/backend/src/services/training_backends/local.py
++++ b/application/backend/src/services/training_backends/local.py
+@@ -121,6 +121,7 @@ def build_spec(context: TrainingContext) -> TrainingJobSpec:
+         precision=str(payload.precision),
+         compile_model=payload.compile_model,
+         augment_images=payload.augment_images,
++        keep_best_by=payload.keep_best_by,
+         auto_scale_batch_size=payload.auto_scale_batch_size,
+         lora_enabled=payload.lora_enabled,
+         lora_rank=payload.lora_rank,
+diff --git a/application/backend/src/services/training_backends/modal.py b/application/backend/src/services/training_backends/modal.py
+index 5b1bc4e9..3202378f 100644
+--- a/application/backend/src/services/training_backends/modal.py
++++ b/application/backend/src/services/training_backends/modal.py
+@@ -27,7 +27,7 @@ from services.training_backends.base import TrainingCanceledError, TrainingSuspe
+ from services.training_backends.local import build_spec, resolve_hf_token
+ from settings import get_settings
+ from trainer.batch.status import BatchJobStatus
+-from trainer.batch.storage import STOP_AND_KEEP_KEY
++from trainer.batch.storage import BASE_CHECKPOINT_KEY, STOP_AND_KEEP_KEY
+ from training.log_format import render_progress_log
+ 
+ if TYPE_CHECKING:
+@@ -153,6 +153,10 @@ class ModalTrainingBackend:
+         # HF credentials are injected through Modal Secrets, never stored in the Volume.
+         with volume.batch_upload(force=True) as batch:
+             batch.put_file(archive, f"/{prefix}/dataset.zip")
++            if context.base_model is not None:
++                from training.job import CHECKPOINT_NAME  # heavy import, as in local.py
++
++                batch.put_file(Path(context.base_model.path) / CHECKPOINT_NAME, f"/{prefix}/{BASE_CHECKPOINT_KEY}")
+             batch.put_file(io.BytesIO(spec.model_dump_json(exclude={"run_options"}).encode()), f"/{prefix}/spec.json")
+         elapsed = time.monotonic() - started
+         logger.info(
+diff --git a/application/backend/src/services/training_targets/remote.py b/application/backend/src/services/training_targets/remote.py
+index a331501f..621fadf0 100644
+--- a/application/backend/src/services/training_targets/remote.py
++++ b/application/backend/src/services/training_targets/remote.py
+@@ -36,9 +36,10 @@ class RemoteTrainingTargetHandler:
+         """
+         if not isinstance(payload, RemoteTrainJobPayload):
+             raise TypeError("RemoteTrainingTargetHandler.prepare requires a RemoteTrainJobPayload")
+-        if payload.base_model_id is not None:
+-            raise RemoteResumeUnsupportedError
+         remote_trainer = await self.remote_trainer_service.get_remote_trainer(payload.remote_trainer_id)
++        # Only Modal uploads the base checkpoint (next to the dataset).
++        if payload.base_model_id is not None and not isinstance(remote_trainer.connection, ModalConnection):
++            raise RemoteResumeUnsupportedError
+         if isinstance(remote_trainer.connection, ModalConnection):
+             require_modal_loopback()
+         if payload.backend_options is not None and payload.backend_options.type != remote_trainer.connection_mode:
+diff --git a/application/backend/src/trainer/batch/__init__.py b/application/backend/src/trainer/batch/__init__.py
+index bd121275..455e2dec 100644
+--- a/application/backend/src/trainer/batch/__init__.py
++++ b/application/backend/src/trainer/batch/__init__.py
+@@ -89,7 +89,7 @@ def run(storage: JobStorage, settings: BatchSettings, *, stop: threading.Event |
+         spec = storage.fetch_spec()
+         # run_options are runner-local; whatever Studio serialised (e.g. a
+         # masked token) must not leak into this run.
+-        spec.run_options = RunOptions()
++        spec.run_options = RunOptions(resume_from=storage.base_checkpoint())
+         storage.fetch_dataset(archive_path)
+         validate_and_extract(archive_path, dataset_dir)
+         archive_path.unlink(missing_ok=True)
+diff --git a/application/backend/src/trainer/batch/s3.py b/application/backend/src/trainer/batch/s3.py
+index 0177c3cb..4c9c4f7e 100644
+--- a/application/backend/src/trainer/batch/s3.py
++++ b/application/backend/src/trainer/batch/s3.py
+@@ -35,6 +35,9 @@ class S3JobStorage:
+     def _key(self, name: str) -> str:
+         return f"{self._prefix}/{name}"
+ 
++    def base_checkpoint(self) -> None:
++        return None  # base-model resume is uploaded for Modal only
++
+     def keep_checkpoints_requested(self) -> bool:
+         # The task role can only list S3 keys with a jobs/ prefix.
+         key = self._key(STOP_AND_KEEP_KEY)
+diff --git a/application/backend/src/trainer/batch/storage.py b/application/backend/src/trainer/batch/storage.py
+index 4b6dcc9e..f88fb78e 100644
+--- a/application/backend/src/trainer/batch/storage.py
++++ b/application/backend/src/trainer/batch/storage.py
+@@ -23,6 +23,7 @@ if TYPE_CHECKING:
+ 
+ 
+ STOP_AND_KEEP_KEY = "stop-and-keep"
++BASE_CHECKPOINT_KEY = "base.ckpt"
+ 
+ 
+ class JobStorage(Protocol):
+@@ -40,6 +41,8 @@ class JobStorage(Protocol):
+ 
+     def keep_checkpoints_requested(self) -> bool: ...
+ 
++    def base_checkpoint(self) -> Path | None: ...
++
+ 
+ class LocalDirJobStorage:
+     """Job storage rooted at a local directory."""
+@@ -51,6 +54,10 @@ class LocalDirJobStorage:
+     def keep_checkpoints_requested(self) -> bool:
+         return (self._root / STOP_AND_KEEP_KEY).is_file()
+ 
++    def base_checkpoint(self) -> Path | None:
++        path = self._root / BASE_CHECKPOINT_KEY
++        return path if path.is_file() else None
++
+     def fetch_spec(self) -> TrainingJobSpec:
+         return TrainingJobSpec.model_validate_json((self._root / self._settings.spec_key).read_text())
+ 
+diff --git a/application/backend/src/training/job.py b/application/backend/src/training/job.py
+index 651c77d8..94bf17cd 100644
+--- a/application/backend/src/training/job.py
++++ b/application/backend/src/training/job.py
+@@ -131,6 +131,10 @@ class TrainingJobSpec(BaseModel):
+         default=False,
+         description="Whether to augment training images with the default pipeline.",
+     )
++    keep_best_by: Literal["val/loss", "val/action_error"] = Field(
++        default="val/loss",
++        description="Validation metric that picks the saved epoch (lowest wins). val/action_error is the joint error.",
++    )
+     auto_scale_batch_size: bool = Field(default=False, description="Whether to search for the largest fitting batch.")
+     image_key_reorder_map: dict[str, int] = Field(
+         default_factory=dict,
+@@ -406,7 +410,7 @@ def run_training_job(
+             dirpath=cache_dir,
+             filename=Path(CHECKPOINT_NAME).stem,
+             save_top_k=1,
+-            monitor="val/loss",
++            monitor=spec.keep_best_by,
+             mode="min",
+         )
+ 
+diff --git a/application/backend/src/workers/model_worker.py b/application/backend/src/workers/model_worker.py
+index ea312e94..7c436293 100644
+--- a/application/backend/src/workers/model_worker.py
++++ b/application/backend/src/workers/model_worker.py
+@@ -12,6 +12,7 @@ GIL for long stretches, which would stall the API process's event loop.
+ 
+ from __future__ import annotations
+ 
++import json
+ from contextlib import asynccontextmanager
+ from dataclasses import dataclass
+ from typing import TYPE_CHECKING, Any, Protocol
+@@ -35,6 +36,7 @@ READY = "rpc/model/ready"
+ # The model input names physicalai.inference expects.
+ STATE = "state"
+ TASK = "task"
++NOISE = "noise"
+ 
+ 
+ class Empty(BaseModel):
+@@ -44,6 +46,7 @@ class Empty(BaseModel):
+ class InferRequest(BaseModel):
+     state: list[float]
+     task: str | None = None
++    noise_scale: float = 1.0
+ 
+ 
+ class ActionChunk(BaseModel):
+@@ -66,6 +69,8 @@ class Inference:
+     store: Store
+     images: Mapping[str, str]
+     """Model input name to the store camera it reads, such as ``images.gripper`` to ``gripper``."""
++    noise_shape: tuple[int, ...] | None = None
++    """Per-sample start noise shape of a flow-matching export; ``None`` if it takes no noise."""
+ 
+     def infer(self, request: InferRequest) -> ActionChunk:
+         observation: dict[str, Any] = {STATE: np.array([request.state], dtype=np.float32)}
+@@ -76,6 +81,10 @@ class Inference:
+             observation[name] = frame.value[np.newaxis]
+         if request.task is not None:
+             observation[TASK] = [request.task]
++        if self.noise_shape is not None and request.noise_scale != 1:
++            # The export's noise step keeps noise already in the inputs.
++            noise = np.random.standard_normal((1, *self.noise_shape)).astype(np.float32)
++            observation[NOISE] = noise * np.float32(request.noise_scale)
+         return ActionChunk(actions=np.asarray(self.model.predict_action_chunk(observation)).tolist())
+ 
+     def reset(self, _request: Empty) -> CommandDone:
+@@ -83,6 +92,15 @@ class Inference:
+         return CommandDone()
+ 
+ 
++def _noise_shape(export_dir: Path) -> tuple[int, ...] | None:
++    """The start noise shape from the export's manifest, if it has a noise step."""
++    manifest = export_dir / "manifest.json"
++    if not manifest.is_file():
++        return None
++    steps = json.loads(manifest.read_text()).get("model", {}).get("preprocessors", [])
++    return next((tuple(s["shape"]) for s in steps if s.get("type") == "noise"), None)
++
++
+ class ModelWorker(ProcessWorker[Inference]):
+     ready_timeout_s = 300.0
+     """Loading compiles or moves the model onto its device, which can take minutes."""
+@@ -123,7 +141,7 @@ class ModelWorker(ProcessWorker[Inference]):
+         store = Store.attach(self.spec, self.store_name)
+         try:
+             with Bus.join(self.session_id) as bus:
+-                inference = Inference(self.open_model(), store, self.images)
++                inference = Inference(self.open_model(), store, self.images, _noise_shape(self.export_dir))
+                 bus.serve(INFER, InferRequest, inference.infer)
+                 bus.serve(RESET, Empty, inference.reset)
+                 bus.serve(READY, Empty, lambda _request: CommandDone())
+diff --git a/application/backend/tests/runtime_session/test_model.py b/application/backend/tests/runtime_session/test_model.py
+index c298c986..c6aef700 100644
+--- a/application/backend/tests/runtime_session/test_model.py
++++ b/application/backend/tests/runtime_session/test_model.py
+@@ -135,9 +135,10 @@ async def test_each_run_logs_its_task_and_settings(new_session, fake_cameras, fa
+ 
+     runs = [message for message in messages if "switched to model control" in message]
+     assert runs == [
+-        f"Session {session.id} switched to model control: task='Put the red cube in the bucket', hz=15.0,"
++        f"Session {session.id} switched to model control: task='Put the red cube in the bucket', noise_scale=1,"
++        " hz=15.0,"
+         " grace_s=3, mode='async', request_threshold=0.2",
+-        f"Session {session.id} switched to model control: task='Sort the bucket', hz=15.0,"
++        f"Session {session.id} switched to model control: task='Sort the bucket', noise_scale=1, hz=15.0,"
+         " grace_s=3, mode='async', request_threshold=0.2",
+     ]
+ 
+diff --git a/application/backend/tests/workers/test_model_worker_noise.py b/application/backend/tests/workers/test_model_worker_noise.py
+new file mode 100644
+index 00000000..b0d9dede
+--- /dev/null
++++ b/application/backend/tests/workers/test_model_worker_noise.py
+@@ -0,0 +1,44 @@
++# Copyright (C) 2026 Intel Corporation
++# SPDX-License-Identifier: Apache-2.0
++
++import json
++from types import SimpleNamespace
++
++import numpy as np
++
++from workers.model_worker import NOISE, Inference, InferRequest, _noise_shape
++
++
++class _Recorder:
++    def __init__(self) -> None:
++        self.observation: dict = {}
++
++    def predict_action_chunk(self, observation: dict) -> np.ndarray:
++        self.observation = observation
++        return np.zeros((1, 2), dtype=np.float32)
++
++    def reset(self) -> None: ...
++
++
++def _infer(noise_scale: float, noise_shape: tuple[int, ...] | None = (4, 3)) -> dict:
++    model = _Recorder()
++    Inference(model, SimpleNamespace(), {}, noise_shape).infer(InferRequest(state=[0.0], noise_scale=noise_scale))
++    return model.observation
++
++
++def test_noise_scale_zero_sends_zero_noise() -> None:
++    noise = _infer(0.0)[NOISE]
++    assert noise.shape == (1, 4, 3)
++    assert not noise.any()
++
++
++def test_default_scale_leaves_the_noise_to_the_export() -> None:
++    assert NOISE not in _infer(1.0)
++    assert NOISE not in _infer(0.0, noise_shape=None)
++
++
++def test_noise_shape_comes_from_the_manifest(tmp_path) -> None:
++    steps = [{"type": "normalize"}, {"type": "noise", "shape": [50, 32]}]
++    (tmp_path / "manifest.json").write_text(json.dumps({"model": {"preprocessors": steps}}))
++    assert _noise_shape(tmp_path) == (50, 32)
++    assert _noise_shape(tmp_path / "missing") is None
+diff --git a/application/ui/src/features/models/train-model-dialog/train-model-dialog.tsx b/application/ui/src/features/models/train-model-dialog/train-model-dialog.tsx
+index 99eee3e0..65363575 100644
+--- a/application/ui/src/features/models/train-model-dialog/train-model-dialog.tsx
++++ b/application/ui/src/features/models/train-model-dialog/train-model-dialog.tsx
+@@ -89,11 +89,11 @@ export const TrainModelDialog = ({ baseModel, close, defaultMaxEpochs = 5 }: Tra
+                     : []
+             ),
+         ]);
+-    // Continuing an existing model needs its checkpoint, which only this machine
+-    // has: the trainer protocol can receive a dataset but not a base checkpoint.
+-    // So a resumed run offers local training only.
+-    const canTrainRemotely = baseModel === undefined;
+-    const remoteTrainerHealthById = useRemoteTrainersHealth(canTrainRemotely ? remoteTrainers.map((t) => t.id) : []);
++    // Continuing an existing model needs its checkpoint: Modal uploads it next to
++    // the dataset, other trainers can't receive it, so they offer local only.
++    const remoteTargets =
++        baseModel === undefined ? remoteTrainers : remoteTrainers.filter((t) => t.connection_mode === 'modal');
++    const remoteTrainerHealthById = useRemoteTrainersHealth(remoteTargets.map((t) => t.id));
+     // One control lists every target type (local, direct-URL trainer - which
+     // also covers an SSH-tunneled trainer) rather than a local/remote mode
+     // toggle, so the derived `training_target` is always unambiguous. Each
+@@ -107,35 +107,31 @@ export const TrainModelDialog = ({ baseModel, close, defaultMaxEpochs = 5 }: Tra
+             statusVariant: 'positive',
+             statusLabel: bestDevice ? bestDevice.type.toUpperCase() : 'CPU only',
+         },
+-        ...(canTrainRemotely
+-            ? remoteTrainers.map((remoteTrainer) => {
+-                  const entry = remoteTrainerHealthById.get(remoteTrainer.id);
+-                  const displayHealth = getDisplayHealth(remoteTrainer.id, entry?.health, entry?.hasError ?? false);
+-                  const isChecking = entry?.isChecking ?? false;
+-                  const devices = ['aws_batch', 'modal'].includes(remoteTrainer.connection_mode)
+-                      ? []
+-                      : (displayHealth?.devices ?? []);
+-                  const busyKeys = busyGpuKeysFor(remoteTrainer.id, devices);
+-                  const isTraining = busyKeys.size > 0;
+-                  const freeCount = devices.filter((device) => !busyKeys.has(gpuKey(device))).length;
+-                  const healthy = displayHealth?.status === 'healthy';
+-                  return {
+-                      id: `trainer:${remoteTrainer.id}`,
+-                      label: remoteTrainer.name,
+-                      kind: 'trainer' as const,
+-                      statusVariant:
+-                          healthy && isTraining && freeCount === 0
+-                              ? 'yellow'
+-                              : healthVariant(displayHealth, isChecking),
+-                      statusLabel:
+-                          healthy && devices.length > 1
+-                              ? `${freeCount}/${devices.length} GPUs free`
+-                              : isTraining && healthy
+-                                ? 'Training in progress'
+-                                : healthLabel(displayHealth, isChecking),
+-                  };
+-              })
+-            : []),
++        ...remoteTargets.map((remoteTrainer) => {
++            const entry = remoteTrainerHealthById.get(remoteTrainer.id);
++            const displayHealth = getDisplayHealth(remoteTrainer.id, entry?.health, entry?.hasError ?? false);
++            const isChecking = entry?.isChecking ?? false;
++            const devices = ['aws_batch', 'modal'].includes(remoteTrainer.connection_mode)
++                ? []
++                : (displayHealth?.devices ?? []);
++            const busyKeys = busyGpuKeysFor(remoteTrainer.id, devices);
++            const isTraining = busyKeys.size > 0;
++            const freeCount = devices.filter((device) => !busyKeys.has(gpuKey(device))).length;
++            const healthy = displayHealth?.status === 'healthy';
++            return {
++                id: `trainer:${remoteTrainer.id}`,
++                label: remoteTrainer.name,
++                kind: 'trainer' as const,
++                statusVariant:
++                    healthy && isTraining && freeCount === 0 ? 'yellow' : healthVariant(displayHealth, isChecking),
++                statusLabel:
++                    healthy && devices.length > 1
++                        ? `${freeCount}/${devices.length} GPUs free`
++                        : isTraining && healthy
++                          ? 'Training in progress'
++                          : healthLabel(displayHealth, isChecking),
++            };
++        }),
+     ];
+ 
+     const extraPayload = baseModel ? { base_model_id: baseModel.id! } : undefined;
+@@ -183,6 +179,7 @@ export const TrainModelDialog = ({ baseModel, close, defaultMaxEpochs = 5 }: Tra
+     const [snapflowEnabled, setSnapflowEnabled] = useState<boolean>(false);
+     const [snapflowDistillEpochs, setSnapflowDistillEpochs] = useState<number>(DEFAULT_SNAPFLOW_DISTILL_EPOCHS);
+     const [augmentImages, setAugmentImages] = useState<boolean>(false);
++    const [keepBestByActionError, setKeepBestByActionError] = useState<boolean>(false);
+     const [selectedGpuKey, setSelectedGpuKey] = useState<Key | null>(null);
+     // A Modal health check does not allocate or report GPUs; select one for the job.
+     const [selectedModalGpu, setSelectedModalGpu] = useState<Key | null>(null);
+@@ -418,6 +415,7 @@ export const TrainModelDialog = ({ baseModel, close, defaultMaxEpochs = 5 }: Tra
+                 snapflow_enabled: isSnapflowRequested,
+                 snapflow_distill_epochs: snapflowDistillEpochs,
+                 augment_images: augmentImages,
++                keep_best_by: keepBestByActionError ? 'val/action_error' : 'val/loss',
+                 val_split: TRAINING_VAL_SPLIT,
+                 ...(submissionDevice ? { device: { type: submissionDevice.type, index: submissionDevice.index } } : {}),
+                 ...extraPayload,
+@@ -544,6 +542,8 @@ export const TrainModelDialog = ({ baseModel, close, defaultMaxEpochs = 5 }: Tra
+                                 onCompileModelChange={setCompileModel}
+                                 augmentImages={augmentImages}
+                                 onAugmentImagesChange={setAugmentImages}
++                                keepBestByActionError={keepBestByActionError}
++                                onKeepBestByActionErrorChange={setKeepBestByActionError}
+                                 isAutoScaleBatchDisabled={deviceType !== 'cuda'}
+                                 deviceType={deviceType}
+                                 isLoraSupported={isLoraSupported}
+diff --git a/application/ui/src/features/models/train-model-dialog/training-parameters.tsx b/application/ui/src/features/models/train-model-dialog/training-parameters.tsx
+index 0e707118..91e2ac4c 100644
+--- a/application/ui/src/features/models/train-model-dialog/training-parameters.tsx
++++ b/application/ui/src/features/models/train-model-dialog/training-parameters.tsx
+@@ -60,6 +60,8 @@ interface TrainingParametersProps {
+     onCompileModelChange: (value: boolean) => void;
+     augmentImages: boolean;
+     onAugmentImagesChange: (value: boolean) => void;
++    keepBestByActionError: boolean;
++    onKeepBestByActionErrorChange: (value: boolean) => void;
+     isAutoScaleBatchDisabled: boolean;
+     deviceType: string | undefined;
+     /** False for policies without a LoRA/DoRA mixin; hides the LoRA controls entirely. */
+@@ -98,6 +100,8 @@ export const TrainingParameters = ({
+     onCompileModelChange,
+     augmentImages,
+     onAugmentImagesChange,
++    keepBestByActionError,
++    onKeepBestByActionErrorChange,
+     isAutoScaleBatchDisabled,
+     deviceType,
+     isLoraSupported,
+@@ -280,6 +284,21 @@ export const TrainingParameters = ({
+                     </Content>
+                 </ContextualHelp>
+             </Flex>
++            <Flex direction='row' gap='size-100' alignItems='center'>
++                <Checkbox isEmphasized isSelected={keepBestByActionError} onChange={onKeepBestByActionErrorChange}>
++                    Keep best epoch by joint error
++                </Checkbox>
++                <ContextualHelp variant='info'>
++                    <Heading>Keep best epoch by joint error</Heading>
++                    <Content>
++                        <Text>
++                            Saves the epoch with the lowest validation joint error (val/action_error) instead of the
++                            lowest validation loss. For flow-matching policies such as SmolVLA the loss is noisy and can
++                            pick an early, undertrained epoch.
++                        </Text>
++                    </Content>
++                </ContextualHelp>
++            </Flex>
+             {isLoraSupported && (
+                 <Flex direction='column' gap='size-150' width='100%'>
+                     <Flex direction='row' gap='size-100' alignItems='center'>
+diff --git a/application/ui/src/features/runtime-session/workspace/inference-mode.tsx b/application/ui/src/features/runtime-session/workspace/inference-mode.tsx
+index 424568ee..2c1fe6f9 100644
+--- a/application/ui/src/features/runtime-session/workspace/inference-mode.tsx
++++ b/application/ui/src/features/runtime-session/workspace/inference-mode.tsx
+@@ -4,7 +4,7 @@ import { Button, Flex, Item, Picker, Slider, TextArea, toast } from '@geti-ui/ui
+ 
+ import { SchemaExecutionConfig, SchemaModelControlConfig } from '../../../api/openapi-spec';
+ import { ERROR_TOAST, failureOf, useRuntimeSession } from '../runtime-session-provider';
+-import { HZ_RANGE, THRESHOLD_RANGE, useInferenceSettings } from './inference-settings';
++import { HZ_RANGE, NOISE_RANGE, THRESHOLD_RANGE, useInferenceSettings } from './inference-settings';
+ 
+ const EXECUTION_MODES: { key: SchemaExecutionConfig['mode']; label: string }[] = [
+     { key: 'sync', label: 'Synchronous' },
+@@ -15,7 +15,8 @@ const EXECUTION_MODES: { key: SchemaExecutionConfig['mode']; label: string }[] =
+ export const InferenceMode = () => {
+     const { state, statuses, send } = useRuntimeSession();
+     // Held above this panel, which unmounts on every mode switch.
+-    const { task, setTask, offerTask, mode, setMode, threshold, setThreshold, hz, setHz } = useInferenceSettings();
++    const { task, setTask, offerTask, mode, setMode, threshold, setThreshold, hz, setHz, noiseScale, setNoiseScale } =
++        useInferenceSettings();
+     const [isPending, setIsPending] = useState(false);
+ 
+     // A model trained on a fixed set of tasks only takes one of them.
+@@ -53,6 +54,7 @@ export const InferenceMode = () => {
+             type: 'model',
+             task: selectedTask,
+             hz,
++            noise_scale: noiseScale,
+             execution: { mode, request_threshold: threshold },
+             // The follower eases onto the model's actions, which may start far from where it is.
+             grace_s: 3,
+@@ -106,6 +108,16 @@ export const InferenceMode = () => {
+                 formatOptions={{ style: 'percent' }}
+                 isDisabled={isRunning}
+             />
++            <Slider
++                label='Start noise (SmolVLA, Pi0.5)'
++                width='100%'
++                minValue={NOISE_RANGE.min}
++                maxValue={NOISE_RANGE.max}
++                step={NOISE_RANGE.step}
++                value={noiseScale}
++                onChange={setNoiseScale}
++                isDisabled={isRunning}
++            />
+             {isRunning ? (
+                 <Button variant='secondary' isPending={isPending} onPress={() => void setControl(null)}>
+                     Stop
+diff --git a/application/ui/src/features/runtime-session/workspace/inference-settings.tsx b/application/ui/src/features/runtime-session/workspace/inference-settings.tsx
+index 31f3c4ca..fc95acac 100644
+--- a/application/ui/src/features/runtime-session/workspace/inference-settings.tsx
++++ b/application/ui/src/features/runtime-session/workspace/inference-settings.tsx
+@@ -17,6 +17,8 @@ interface Range {
+ export const HZ_RANGE: Range = { min: 5, max: 100, step: 5 };
+ /** The chunk request threshold slider's range, as the fraction of the chunk left. */
+ export const THRESHOLD_RANGE: Range = { min: 0, max: 1, step: 0.05 };
++/** The start noise slider's range, as a factor on a flow-matching policy's noise. */
++export const NOISE_RANGE: Range = { min: 0, max: 1, step: 0.05 };
+ 
+ /** What the next Play runs the model with, as the operator last set it. */
+ interface Settings {
+@@ -31,6 +33,7 @@ interface Settings {
+     threshold: number;
+     // shortcut: set by hand, upgrade to the model's training fps once exports record it.
+     hz: number;
++    noiseScale: number;
+ }
+ 
+ type Field = keyof Settings;
+@@ -43,6 +46,7 @@ const DEFAULTS: Settings = {
+     mode: 'sync',
+     threshold: 0.5,
+     hz: 30,
++    noiseScale: 1,
+ };
+ const FIELDS = Object.keys(DEFAULTS) as Field[];
+ 
+@@ -63,6 +67,7 @@ const VALID: { [F in Field]: (value: unknown) => value is Settings[F] } = {
+     mode: (value): value is Settings['mode'] => value === 'sync' || value === 'async',
+     threshold: (value): value is number => fits(value, THRESHOLD_RANGE),
+     hz: (value): value is number => fits(value, HZ_RANGE),
++    noiseScale: (value): value is number => fits(value, NOISE_RANGE),
+ };
+ 
+ /**
+@@ -156,6 +161,8 @@ interface InferenceSettings {
+     setThreshold: (threshold: number) => void;
+     hz: number;
+     setHz: (hz: number) => void;
++    noiseScale: number;
++    setNoiseScale: (noiseScale: number) => void;
+ }
+ 
+ const InferenceSettingsContext = createContext<InferenceSettings | null>(null);
+@@ -224,6 +231,8 @@ export const InferenceSettingsProvider = ({ children }: { children: ReactNode })
+             setThreshold: (threshold) => update({ threshold }),
+             hz: settings.hz,
+             setHz: (hz) => update({ hz }),
++            noiseScale: settings.noiseScale,
++            setNoiseScale: (noiseScale) => update({ noiseScale }),
+         }),
+         [update, settings]
+     );
