@@ -343,10 +343,12 @@ def model_factories(
     raw: dict,
     inspect_pose: dict[str, float] | None,
     loads: dict[Task, Any],
+    arm: Any = None,
 ) -> dict[Kind, Factory]:
     """How the station builds each kind of model. A Studio policy starts
     loading on its device at once (``prepare``); its pending load goes to
-    ``loads`` so the caller can wait for it."""
+    ``loads`` so the caller can wait for it. A classical skill drives
+    ``arm`` (the ``ArmCommander``)."""
     from shalemaro.detect.cell_parts import (
         CAMERA,
         InspectSettings,
@@ -408,7 +410,26 @@ def model_factories(
             raise ModelError(f"fusion cannot run on {spec.device}")
         return detector
 
-    return {Kind.STUDIO: studio, Kind.OPENVINO: openvino, Kind.FUSION: fusion}
+    def classical(spec: ModelSpec) -> Any:
+        from shalemaro.policy.classical_skills import classical_skill
+
+        if arm is None:
+            raise ModelError(f"{spec.name}: no arm to drive")
+        options = spec.options
+        return classical_skill(
+            str(options.get("skill", spec.name)),
+            arm,
+            raw.get("arm", {}),
+            inspect_pose,
+            options,
+        )
+
+    return {
+        Kind.STUDIO: studio,
+        Kind.OPENVINO: openvino,
+        Kind.FUSION: fusion,
+        Kind.CLASSICAL: classical,
+    }
 
 
 def _initial_pick(registry: Registry, loads: dict[Task, Any]) -> None:
@@ -512,7 +533,7 @@ def build_station(
         config.models,
         config.active_models,
         model_factories(
-            settings, session, project_id, raw, inspect_pose, loads
+            settings, session, project_id, raw, inspect_pose, loads, arm
         ),
     )
     _initial_pick(registry, loads)

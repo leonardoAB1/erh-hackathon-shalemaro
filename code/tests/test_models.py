@@ -7,6 +7,7 @@ from shalemaro.config import load
 from shalemaro.contracts import Strategy, to_jsonable
 from shalemaro.fsm import RunState, Step
 from shalemaro.models import (
+    FALLBACK_TASKS,
     Kind,
     ModelError,
     ModelSpec,
@@ -186,7 +187,11 @@ def test_station_toml_lists_the_tasks() -> None:
     for task, specs in config.models.items():
         assert config.active_models[task] in {s.name for s in specs}
     place = config.models[Task.PLACE_GOOD]
-    assert [s.kind for s in place] == [Kind.IK]
+    assert [s.kind for s in place] == [Kind.IK, Kind.CLASSICAL]
+    # Nothing changes until an operator swaps: ACT picks, IK places.
+    assert config.active_models[Task.PICK] == "ACT"
+    for task in (Task.PLACE_GOOD, Task.PLACE_BAD, *FALLBACK_TASKS):
+        assert config.active_models[task] == "ik"
 
 
 def test_models_section_parses_options() -> None:

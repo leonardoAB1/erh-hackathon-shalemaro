@@ -89,6 +89,12 @@ STEP_STATION_ROLE: dict[Step, StationRole] = {
 STEP_TASKS: dict[Step, Task] = {Step.PICK: Task.PICK}
 """Motion steps whose learned skill comes from the model registry; Place
 picks its task by the target tray."""
+FALLBACK_TASKS: dict[Step, Task] = {
+    Step.PICK: Task.PICK_FALLBACK,
+    Step.PLACE: Task.PLACE_FALLBACK,
+}
+"""Motion steps whose classical fallback the registry can swap; its ``ik``
+candidate keeps the station's own skill."""
 
 REQUIRED_SEEN = (
     StationRole.PICK_AREA,
@@ -227,6 +233,12 @@ class Orchestrator:
             modes=dict(config.strategy_modes),
             on_attempt=self._on_attempt,
         )
+        self._own_fallbacks = {
+            step: chain.fallback
+            for step, chain in self.supervisor.chains.items()
+        }
+        """The station's classical skill per step, for an ``ik``
+        fallback candidate."""
         self.run_state = RunState.IDLE
         self.mode = Mode.STEP
         self.step: Step | None = None
@@ -446,7 +458,8 @@ class Orchestrator:
         registry = self.registry
         if registry is None:
             return False, "Model swapping is not available"
-        if self.supervisor.busy and self._step_task(self.step) is task:
+        busy = (self._step_task(self.step), FALLBACK_TASKS.get(self.step))
+        if self.supervisor.busy and task in busy:
             return False, f"Wait until {task.value} has finished"
         try:
             change(registry)
@@ -486,21 +499,38 @@ class Orchestrator:
                     self._event(EventKind.ALARM, str(error))
 
     def _use_registry(self, step: Step) -> None:
-        """Put the active model of the step's task into its chain. Only a
-        model built while idle is used; otherwise the classical skill."""
-        task = self._step_task(step)
-        if self.registry is None or task is None:
-            return
-        if task not in self.registry.tasks():
+        """Put the active model of the step's task into its chain, and the
+        active fallback. Only a model built while idle is used; otherwise
+        the classical skill."""
+        registry = self.registry
+        if registry is None or step not in self.supervisor.chains:
             return
         chain = self.supervisor.chains[step]
-        chain.learned = self.registry.cached(task)
-        if chain.learned is None and self.registry.is_learned(task):
+        fallback_task = FALLBACK_TASKS.get(step)
+        if fallback_task is not None and fallback_task in registry.tasks():
+            chain.fallback = (
+                registry.cached(fallback_task) or self._own_fallbacks[step]
+            )
+        task = self._step_task(step)
+        if task is None or task not in registry.tasks():
+            return
+        chain.learned = registry.cached(task)
+        if chain.learned is None and registry.is_learned(task):
             self._event(
                 EventKind.FALLBACK,
-                f"{self.registry.active(task).name} is not loaded: classical",
+                f"{registry.active(task).name} is not loaded: classical",
                 step=step,
             )
+        same = (
+            fallback_task is not None
+            and fallback_task in registry.tasks()
+            and registry.is_learned(fallback_task)
+            and registry.active(fallback_task).name
+            == registry.active(task).name
+        )
+        if same:
+            # The same classical skill as the fallback: run it once.
+            chain.learned = None
 
     def _cmd_take_over(self) -> tuple[bool, str] | None:
         """Hand the running motion step to its fallback now."""

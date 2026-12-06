@@ -133,9 +133,16 @@ class Supervisor:
         chain = self.chains[step]
         mode = self.mode(step)
         learned = chain.learned
-        if mode is StrategyMode.CLASSICAL_ONLY or skip_learned:
-            learned = None
-        elif self.learned_failures.get(step, 0) >= self.fallback_after:
+        # A classical skill swapped into the learned slot (depth pick)
+        # still runs when only classical skills may.
+        is_learned = learned is not None and (
+            learned.strategy is Strategy.LEARNED
+        )
+        if is_learned and (
+            mode is StrategyMode.CLASSICAL_ONLY
+            or skip_learned
+            or self.learned_failures.get(step, 0) >= self.fallback_after
+        ):
             learned = None
         fallback = chain.fallback
         if mode is StrategyMode.LEARNED_ONLY and chain.learned is not None:
