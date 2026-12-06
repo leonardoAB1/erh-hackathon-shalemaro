@@ -1,0 +1,30 @@
+# Patchcore
+# MEMORY BANK. Cuts every good crop into small patches, stores their ImageNet-CNN features,
+# keeps a representative 10% (coreset). Test patch far from every stored patch = defect.
+# No real training (1 pass). Usually the strongest first choice for small, rigid objects.
+# coreset_sampling_ratio: smaller = faster/less RAM, slightly less exact. num_neighbors: re-weighting of the score.
+# Laptop: YES. Try backbone resnet18 if it is slow. it doesn't generalise to colours, shapes or sizes it never saw, and that's by design. An anomaly model learns "normal = exactly what was in the training crops", and anything new is flagged, because a defect is also "something new". So no parameter turns that off. Generalisation has to come from what's in the training crops and how the crops are prepared, not from the PatchCore settings.
+#
+# accelerator: auto picks mps on a Mac; if a model errors on mps, set cpu.
+# image_size: crops are resized to this inside the model (train AND test).
+model:
+  name: Patchcore
+  image_size: 256
+  params:
+    backbone: wide_resnet50_2
+
+    #layers: deeper layers describe larger shapes and are somewhat more tolerant of small shifts and colour; shallower layers are more sensitive. [layer3] alone makes it a bit more forgiving, but less sensitive to small scratches. This is a trade-off, not a fix.
+    layers: 
+    - layer2
+    - layer3
+    pre_trained: true
+    coreset_sampling_ratio: 0.1  # coreset_sampling_ratio: 0.1 → 0.5–1.0: keeps more good patches in memory, so fewer good bricks look new. Worth doing with your small data, but it can't cover colours or shapes that were never in training.
+    num_neighbors: 9
+trainer:
+  max_epochs: 1
+  accelerator: auto
+data:
+  train_batch_size: 16
+  eval_batch_size: 16
+  num_workers: 0
+  seed: 0
