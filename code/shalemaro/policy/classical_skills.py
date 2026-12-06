@@ -80,6 +80,8 @@ the home height is out of reach straight up."""
 DROP = "drop"
 ABOVE = "above"
 UP = "up"
+REST = "rest"
+"""``place_bin``'s last waypoint: the pose the pick policy starts from."""
 BRICK_SEP = "_"
 """Brick names are ``<color>_<shape>``, as in ``red_short``."""
 OVERHEAD_SOURCE = "studio"
@@ -443,10 +445,14 @@ class PlaceBinSkill(_GripChecks, _WaypointSkill):
         planner: Planner | None = None,
         kinematics: Any = None,
         clock: Callable[[], float] = time.monotonic,
+        home: Mapping[str, float] | None = None,
     ) -> None:
         super().__init__(arm, clock)
         self.units = units
         self.gripper = gripper or GripperSettings()
+        self.home = _body(home) if home else None
+        """The taught ``[poses.home]``: the rest waypoint ends exactly there,
+        so the cycle's Home step does not move the arm again."""
         self.spots = spots or saved_spots
         self.planner = planner or plan_bin
         self.kinematics = kinematics
@@ -494,6 +500,10 @@ class PlaceBinSkill(_GripChecks, _WaypointSkill):
         for name, arm in path:
             targets = self.units.to_station(arm)
             check = self._still_held if grip is closed else None
+            if name == REST:  # the pick policy starts with the jaws closed
+                grip, check = closed, None
+                if self.home:
+                    targets = dict(self.home)
             waypoints.append(Waypoint({**targets, **grip}, name, 0.0, check))
             if name == ABOVE:
                 above = targets
@@ -513,6 +523,7 @@ def classical_skill(
     arm_config: Mapping,
     inspect: Mapping[str, float] | None = None,
     options: Mapping | None = None,
+    home: Mapping[str, float] | None = None,
 ) -> Any:
     """The classical skill ``name`` (``depth_pick``, ``place_bin``) on the
     station's arm, for the model registry.
@@ -534,6 +545,6 @@ def classical_skill(
             Path(map_path).expanduser() if map_path else None,
         )
     if skill == PLACE_BIN:
-        return PlaceBinSkill(arm, units, gripper)
+        return PlaceBinSkill(arm, units, gripper, home=home)
     known = ", ".join((DEPTH_PICK, PLACE_BIN))
     raise ValueError(f"no classical skill {name!r} ({known})")

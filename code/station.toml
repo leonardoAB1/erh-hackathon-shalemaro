@@ -313,14 +313,13 @@ held_max = 30.0
 # Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
 # the station (scripts/teach.sh --name home) and the
 # placeholder line removed; the skills refuse a placeholder pose.
-[poses.home]
-placeholder = true
-shoulder_pan = 0.0
-shoulder_lift = -95.0
-elbow_flex = 95.0
-wrist_flex = 60.0
-wrist_roll = 0.0
-gripper = 2.0
+[poses.home]        # = the VLA rest pose, posed by hand 6 Dec (place_bin.VLA_REST_DEG)
+shoulder_pan = -4.22
+shoulder_lift = -97.0   # 3 off the -100 limit: reachable, no limit alarm
+elbow_flex = 97.0      # 3 off the 100 limit
+wrist_flex = 67.13
+wrist_roll = -53.78
+gripper = 1.5
 
 [poses.inspect]
 placeholder = true

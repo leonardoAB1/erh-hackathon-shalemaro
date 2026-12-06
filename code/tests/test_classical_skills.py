@@ -366,6 +366,8 @@ LIFT = [0.0, -10.0, 10.0, 50.0, 0.0]
 OVER = [20.0, -5.0, 5.0, 50.0, 0.0]
 DROP = [20.0, 5.0, 5.0, 50.0, 0.0]
 HOME = [0.0, -30.0, 30.0, 60.0, 0.0]
+REST_TOL = 0.5
+"""Station units: place_bin's rest pose against [poses.home]."""
 
 
 def old_planner(kin, q_deg, spots, bin_name):  # noqa: ANN001, ANN201
@@ -428,6 +430,67 @@ def test_place_bin_squeezes_drops_and_goes_up(
         end = units.to_station([-OVER[0], *OVER[1:]])
     for name, value in end.items():
         assert arm.joints[name] == pytest.approx(value, abs=3.0)
+
+
+def test_place_bin_ends_at_the_rest_pose_with_closed_jaws(
+    units: DriverUnits,
+) -> None:
+    def rest_planner(*args):  # noqa: ANN002, ANN202
+        return [*new_planner(*args), ("roll", HOME), ("rest", HOME)]
+
+    arm = held_arm()
+    skill = place(units, arm, rest_planner)
+    skill.start(CycleContext(Step.PLACE, station=tray(StationRole.BAD_TRAY)))
+    labels: list[str] = []
+    assert drive(skill, labels).state is SkillState.DONE
+    assert labels[-4:] == ["up", "home", "roll", "rest"]
+    assert arm.targets[GRIPPER] == pytest.approx(GripperSettings().close)
+
+
+def test_place_bin_rest_ends_exactly_at_the_taught_home(
+    units: DriverUnits,
+) -> None:
+    from shalemaro.policy.joints import load_pose
+
+    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "home")
+
+    def rest_planner(*args):  # noqa: ANN002, ANN202
+        return [*new_planner(*args), ("roll", HOME), ("rest", HOME)]
+
+    arm = held_arm()
+    skill = PlaceBinSkill(
+        arm,
+        units,
+        GripperSettings(),
+        spots=lambda: dict(SPOTS),
+        planner=rest_planner,
+        kinematics=object(),
+        clock=SkillClock(),
+        home=home,
+    )
+    skill.start(CycleContext(Step.PLACE, station=tray(StationRole.BAD_TRAY)))
+    assert drive(skill).state is SkillState.DONE
+    for joint, value in home.items():
+        if joint != GRIPPER:
+            assert arm.targets[joint] == pytest.approx(value, abs=REST_TOL)
+
+
+def test_place_bin_rest_constant_is_the_taught_home(units: DriverUnits) -> None:
+    """The standalone script's rest pose, read without importing its cv2."""
+    import ast
+
+    from shalemaro.policy.joints import load_pose
+
+    source = Path(__file__).parents[1] / "shalemaro/policy/place_bin.py"
+    rest = next(
+        ast.literal_eval(node.value.args[0])
+        for node in ast.walk(ast.parse(source.read_text()))
+        if isinstance(node, ast.Assign)
+        and getattr(node.targets[0], "id", "") == "VLA_REST_DEG"
+    )
+    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "home")
+    for joint, value in units.to_station(rest[:5]).items():
+        assert value == pytest.approx(home[joint], abs=REST_TOL)
 
 
 def test_place_bin_with_empty_jaws_fails_before_moving(
