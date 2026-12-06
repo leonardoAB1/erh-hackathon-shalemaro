@@ -17,6 +17,7 @@ from shalemaro.contracts import (
     Verdict,
 )
 from shalemaro.fsm import Step
+from shalemaro.models import ModelSpec, Task, parse_models
 from shalemaro.supervisor import DEFAULT_FALLBACK_AFTER, DEFAULT_TIMEOUT_S
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "station.toml"
@@ -58,6 +59,9 @@ class CellConfig:
     fallback_after: int = DEFAULT_FALLBACK_AFTER
     tag_family: str = "tag36h11"
     tag_size_m: float = DEFAULT_TAG_SIZE_M
+    models: dict[Task, list[ModelSpec]] = field(default_factory=dict)
+    """Candidate models per task (``[models.<task>]``)."""
+    active_models: dict[Task, str] = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
     """The whole file, for sections other modules own (models, poses,
     calibration)."""
@@ -102,6 +106,7 @@ def parse(data: dict) -> CellConfig:
     if "auto_unsure" in rules_data:
         rules_data["auto_unsure"] = Verdict(rules_data["auto_unsure"])
     cell = data.get("cell", {})
+    models, active_models = parse_models(data)
     return CellConfig(
         stations=stations,
         rules=Rules(**rules_data),
@@ -119,6 +124,8 @@ def parse(data: dict) -> CellConfig:
         ),
         tag_family=cell.get("tag_family", "tag36h11"),
         tag_size_m=float(cell.get("tag_size_m", DEFAULT_TAG_SIZE_M)),
+        models=models,
+        active_models=active_models,
         raw=data,
     )
 

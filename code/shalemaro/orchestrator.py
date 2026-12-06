@@ -45,6 +45,7 @@ from shalemaro.contracts import (
 )
 from shalemaro.detect.result import GOOD, DefectResult
 from shalemaro.fsm import WHY_NOT, Command, Mode, RunState, Step, allowed
+from shalemaro.models import ModelError, Registry, Task
 from shalemaro.skills import CycleContext, Skill
 from shalemaro.supervisor import Attempt, Chain, Outcome, Supervisor
 
@@ -81,6 +82,10 @@ STEP_STATION_ROLE: dict[Step, StationRole] = {
     Step.LOG: StationRole.HOME,
 }
 """Where each step happens; Place goes to the target tray."""
+
+STEP_TASKS: dict[Step, Task] = {Step.PICK: Task.PICK}
+"""Motion steps whose learned skill comes from the model registry; Place
+picks its task by the target tray."""
 
 REQUIRED_SEEN = (
     StationRole.PICK_AREA,
@@ -190,6 +195,7 @@ class Orchestrator:
         on_cycle: Callable[[CycleRecord], None] | None = None,
         on_timing: Timing | None = None,
         on_set_device: Callable[[str, str], bool] | None = None,
+        registry: Registry | None = None,
     ) -> None:
         self.config = config
         self.rules: Rules = config.rules
@@ -198,6 +204,7 @@ class Orchestrator:
         self.on_cycle = on_cycle
         self.on_timing = on_timing
         self.on_set_device = on_set_device
+        self.registry = registry
         self.stations: dict[str, Station] = {s.id: s for s in config.stations}
         self.supervisor = Supervisor(
             chains={
@@ -299,6 +306,7 @@ class Orchestrator:
         self.mode = mode
         self.cause = ""
         self._clear_alarms()
+        self._warm_models()
         self.run_state = RunState.RUNNING
         self._event(EventKind.RUN, f"Run started ({mode.value})")
         self._new_cycle()
@@ -383,11 +391,83 @@ class Orchestrator:
         self.supervisor.modes[Step(step)] = StrategyMode(mode)
 
     def _cmd_set_device(self, model: str, device: str) -> tuple[bool, str]:
+        if self.registry is not None and model in set(Task):
+            return self._change_model(
+                Task(model), lambda r: r.set_device(model, device)
+            )
         if self.on_set_device is None:
             return False, "Device switching is not available"
         if not self.on_set_device(model, device):
             return False, f"{model} cannot run on {device}"
         return True, ""
+
+    def _cmd_swap_model(self, task: str, model: str) -> tuple[bool, str]:
+        if self.registry is None:
+            return False, "Model swapping is not available"
+        return self._change_model(Task(task), lambda r: r.swap(task, model))
+
+    def _change_model(
+        self, task: Task, change: Callable[[Registry], Any]
+    ) -> tuple[bool, str]:
+        """Swap or move a model between cycles, and load it while idle."""
+        registry = self.registry
+        if registry is None:
+            return False, "Model swapping is not available"
+        if self.supervisor.busy and self._step_task(self.step) is task:
+            return False, f"Wait until {task.value} has finished"
+        try:
+            change(registry)
+            if self._is_motion_task(task):
+                registry.get(task)
+        except ModelError as error:
+            self._event(EventKind.ALARM, str(error))
+            return False, str(error)
+        spec = registry.active(task)
+        self._event(
+            EventKind.COMMAND, f"{task.value}: {spec.name} on {spec.device}"
+        )
+        return True, ""
+
+    @staticmethod
+    def _is_motion_task(task: Task) -> bool:
+        return task is not Task.ANOMALY
+
+    def _step_task(self, step: Step | None) -> Task | None:
+        """The registry task of a motion step; Place by its target tray."""
+        if step is Step.PLACE:
+            good = self.target is not None and (
+                self.target.role is StationRole.GOOD_TRAY
+            )
+            return Task.PLACE_GOOD if good else Task.PLACE_BAD
+        return STEP_TASKS.get(step) if step is not None else None
+
+    def _warm_models(self) -> None:
+        """Build the active learned models before a run, while idle."""
+        if self.registry is None:
+            return
+        for task in self.registry.tasks():
+            if self._is_motion_task(task) and self.registry.is_learned(task):
+                try:
+                    self.registry.get(task)
+                except ModelError as error:
+                    self._event(EventKind.ALARM, str(error))
+
+    def _use_registry(self, step: Step) -> None:
+        """Put the active model of the step's task into its chain. Only a
+        model built while idle is used; otherwise the classical skill."""
+        task = self._step_task(step)
+        if self.registry is None or task is None:
+            return
+        if task not in self.registry.tasks():
+            return
+        chain = self.supervisor.chains[step]
+        chain.learned = self.registry.cached(task)
+        if chain.learned is None and self.registry.is_learned(task):
+            self._event(
+                EventKind.FALLBACK,
+                f"{self.registry.active(task).name} is not loaded: classical",
+                step=step,
+            )
 
     def _cmd_bind_tag(
         self, tag: int, role: str, defect_type: str | None = None
@@ -469,6 +549,7 @@ class Orchestrator:
         if step is not Step.PICK and station is not None:
             target = station.pose
         ctx = CycleContext(step, self.block, station, target)
+        self._use_registry(step)
         skip = (
             step is Step.PICK
             and self.block is not None
@@ -848,6 +929,7 @@ class Orchestrator:
             },
             devices=list(self.devices),
             metrics=self.metrics,
+            models=self.registry.views() if self.registry else [],
         )
 
 
