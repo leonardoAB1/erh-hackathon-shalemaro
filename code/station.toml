@@ -189,7 +189,7 @@ close = 0.0
 empty = 3.0
 
 # Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
-# the station (python -m shalemaro.policy.teach --name home) and the
+# the station (scripts/teach.sh --name home) and the
 # placeholder line removed; the skills refuse a placeholder pose.
 [poses.home]
 placeholder = true
@@ -214,7 +214,8 @@ gripper = 0.0
 device = "NPU"      # CPU | GPU | NPU, switchable live from the HMI
 precision = "FP16"  # FP32 | FP16 | INT8; falls back to another if missing
 model = "patchcore" # patchcore | anomalydino
-# default_brick = "red_short"   # model for an unknown brick; unset = fault
+default_brick = "red_short"   # model for an unknown brick; with no model
+                              # at all the block is unsure (operator)
 min_confidence = 0.5
 isolate = false     # grey background and reframing like the dataset crops
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino

@@ -38,6 +38,7 @@ from shalemaro.orchestrator import (
 from shalemaro.skills import CycleContext, SkillStatus, failed
 
 STUDIO_SECTION = "studio"
+CAMERAS_SECTION = "cameras"
 DEFAULT_PROJECT = "erh-2026"
 DEFAULT_ENVIRONMENT = "shalemaro-data"
 DEFAULT_PICK_TASK = "pick up the lego brick"
@@ -172,6 +173,7 @@ class StationCell:
         inspector: Any,
         session: Any,
         gripper_empty: float,
+        reconnect: Callable[[], None] | None = None,
     ) -> None:
         from shalemaro.perception import handeye, survey
         from shalemaro.perception.intrinsics import load_intrinsics
@@ -182,6 +184,7 @@ class StationCell:
         self.inspector = inspector
         self.session = session
         self.gripper_empty = gripper_empty
+        self.reconnect = reconnect
         self.intrinsics = load_intrinsics(config, "overhead")
         self.calibration = handeye.load()
         self.reference = survey.load_depth_reference(config)
@@ -230,7 +233,7 @@ class StationCell:
     def holding_block(self) -> bool:
         from shalemaro.policy.arm import JOINTS
 
-        joints = self.session.joints
+        joints = self.session.joints()
         if not joints:
             raise RuntimeError("no joint state from Studio")
         return joints[JOINTS[-1]] > self.gripper_empty
@@ -239,19 +242,30 @@ class StationCell:
         return self.inspector.identify()
 
     def inspect(self, brick: str | None) -> Any:
-        return self.inspector.inspect(brick)
+        """The detector's result; for a brick with no model, an unsure
+        result, so the operator is asked instead of faulting the run."""
+        from shalemaro.detect.anomalib_ov import ModelNotFoundError
+
+        try:
+            return self.inspector.inspect(brick)
+        except ModelNotFoundError:
+            return no_model_result(brick)
 
     def emergency_stop(self) -> None:
         from shalemaro.policy.studio import emergency_stop
 
         emergency_stop(self.session)
 
+    def reset(self) -> None:
+        """After an emergency stop: open the Studio session again."""
+        if self.session.connected or self.reconnect is None:
+            return
+        self.reconnect()
 
-def _connect(settings: StudioSettings) -> tuple[Any, str]:
-    """A Studio session with the environment loaded, and the project id."""
+
+def find_environment(settings: StudioSettings) -> tuple[str, dict]:
+    """The project id and the saved environment, over Studio's REST API."""
     from shalemaro.policy.studio import (
-        StudioSession,
-        environment_draft,
         find_named,
         list_environments,
         list_projects,
@@ -268,17 +282,34 @@ def _connect(settings: StudioSettings) -> tuple[Any, str]:
             f"Studio is not reachable at {settings.host}: start it with "
             f"scripts/studio.sh ({error})"
         ) from error
-    session = StudioSession(settings.host)
-    session.connect(str(project["id"]))
+    return str(project["id"]), environment
+
+
+def open_session(
+    session: Any, project_id: str, environment: dict, name: str
+) -> None:
+    """Connect ``session`` and load the environment on it."""
+    from shalemaro.policy.studio import environment_draft
+
+    session.connect(project_id)
     loaded = session.load_environment(environment_draft(environment, False))
     if not loaded.wait(LOAD_TIMEOUT_S) or loaded.failed:
         session.close()
         raise StationError(
-            "Studio did not load the environment "
-            f"{settings.environment!r}: {loaded.error_text or 'timeout'}. "
+            f"Studio did not load the environment {name!r}: "
+            f"{loaded.error_text or 'timeout'}. "
             "Close any Studio page that holds a session on the robot."
         )
-    return session, str(project["id"])
+
+
+def connect_studio(settings: StudioSettings) -> tuple[Any, str]:
+    """A Studio session with the environment loaded, and the project id."""
+    from shalemaro.policy.studio import StudioSession
+
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
+    return session, project_id
 
 
 def _pose(raw: dict, name: str) -> tuple[dict[str, float] | None, str]:
@@ -313,7 +344,11 @@ def _learned_pick(
         done=PoseReached(inspect_pose) if inspect_pose else None,
         backend=settings.backend,
     )
-    pending = skill.prepare()
+    _wait_loaded(skill.prepare(), skill, settings)
+    return skill
+
+
+def _wait_loaded(pending: Any, skill: Any, settings: StudioSettings) -> None:
     if pending is not None and (
         not pending.wait(LOAD_TIMEOUT_S) or pending.failed
     ):
@@ -321,7 +356,6 @@ def _learned_pick(
             f"Studio could not load {skill.name} on {settings.pick_device}: "
             f"{pending.error_text or 'timeout'}"
         )
-    return skill
 
 
 def build_station(
@@ -340,6 +374,7 @@ def build_station(
         OVERHEAD,
         OVERHEAD_SERIAL,
         add_overlay,
+        camera_serial,
     )
     from shalemaro.perception.frames import invert
     from shalemaro.perception.survey import draw_overlay
@@ -351,11 +386,14 @@ def build_station(
     from shalemaro.policy.joints import ArmJoints, GripperSettings
     from shalemaro.policy.kinematics import Kinematics
     from shalemaro.policy.monitors import stall_monitor
+    from shalemaro.policy.studio import StudioSession
     from shalemaro.policy.studio_arm import StudioArm
 
     raw = config.raw
     settings = StudioSettings.from_config(raw)
-    session, project_id = _connect(settings)
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
     arm = StudioArm(session)
     joints = ArmJoints.from_config(raw["arm"])
     gripper = GripperSettings.from_config(raw["arm"])
@@ -394,13 +432,24 @@ def build_station(
     )
     learned_pick = _learned_pick(settings, session, project_id, inspect_pose)
 
+    def reconnect() -> None:
+        open_session(session, project_id, environment, settings.environment)
+        if learned_pick is not None:
+            _wait_loaded(learned_pick.prepare(), learned_pick, settings)
+
     inspect_camera = cameras[INSPECT]
     inspector = build_inspector(raw, inspect_camera.latest)
     depth = DepthTap(
-        raw.get("cameras", {}).get("overhead_serial", OVERHEAD_SERIAL)
+        camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
     cell = StationCell(
-        config, cameras[OVERHEAD], depth, inspector, session, gripper.empty
+        config,
+        cameras[OVERHEAD],
+        depth,
+        inspector,
+        session,
+        gripper.empty,
+        reconnect,
     )
 
     def overhead_overlay(frame: np.ndarray) -> np.ndarray:
@@ -432,6 +481,17 @@ def build_station(
     orchestrator.supervisor.monitors.append(stall_monitor(arm))
     orchestrator.devices = station_health(session, depth, calibration)
     return orchestrator
+
+
+NO_MODEL_SCORE = 0.0
+"""Score and threshold of ``no_model_result``: a zero margin is unsure."""
+
+
+def no_model_result(brick: str | None) -> Any:
+    """An unsure inspection: score on the threshold, so ``DECIDE`` asks."""
+    from shalemaro.detect.result import BAD, DefectResult
+
+    return DefectResult(BAD, NO_MODEL_SCORE, NO_MODEL_SCORE, brick=brick)
 
 
 def paste_crop(

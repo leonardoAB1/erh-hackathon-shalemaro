@@ -225,15 +225,61 @@ On the station, with Studio's Python, which already has fastapi, uvicorn,
 opencv, openvino and Studio's camera transport:
 
 ```
-scripts/hmi.sh            # real cell, once build_station is wired
+scripts/hmi.sh            # real cell, through Studio
 scripts/hmi.sh --fake     # fake cell on the station screen
 ```
+
+### Bring-up of the real cell (M0)
+
+With a person at the station for every step that moves the arm:
+
+1. `scripts/studio.sh` starts Studio, the monitor, the backup and the depth
+   recorder. Apply `scripts/patch_studio_targets.py` once (see below)
+2. Teach the two poses. In the Studio UI, teleoperate the follower to the
+   pose with the leader arm, then close that Studio page: the follower
+   holds with torque on. Then print the joints:
+
+   ```
+   scripts/teach.sh --name home
+   scripts/teach.sh --name inspect
+   ```
+
+   Paste each `[poses.<name>]` table into `code/station.toml` in place of
+   the placeholder table (the skills refuse a pose with
+   `placeholder = true`). It only reads the joints, and needs no HMI
+   running. `home` is the safe park pose; `inspect` holds the block in
+   front of the inspect camera, where the learned pick also ends
+3. Hand-eye calibration: `calibration.json` in the data folder, with the
+   robot base in world. Solve it from recorded episodes with the gripper
+   tag (`python -m shalemaro.perception.handeye_tag`, steps in its
+   docstring). Without it the IK pick and IK place report "no hand-eye
+   calibration" and the run holds; the learned pick still runs
+4. Stop any Studio page on the robot, then `scripts/hmi.sh` and open
+   http://localhost:8000. Check the cameras, the survey overlay and an
+   inspection first, then Step through one cycle, then Start
+
+For the success rate, tell the HMI what is in the pick area: start it with
+`scripts/hmi.sh --truth bad` (or `good`), or write `good` or `bad` to
+`~/shalemaro-data/monitor/truth.txt` (read every cycle, so a batch can
+change without a restart). Each placed block then adds a row to
+`trials.csv`; without a truth only `cycles.csv` is written.
+
+After an emergency stop, Reset opens the Studio session again and reloads
+the learned pick; if Studio cannot be reached, the run stays aborted with
+an alarm and Reset can be pressed again.
+
+A brick with no exported model on the inspect camera, and no
+`[inspect] default_brick` model either, is treated as unsure: the operator
+is asked (or the auto rule sorts it), instead of faulting the run.
 
 - Cameras are extra readers of Studio's shared-memory streams: `overhead`
   is RealSense 243622060230, `inspect` is RealSense 243622060154, `gripper`
   is the USB camera Studio names by its index (`UVCCamera/10`). If the
   index changes, override it in `code/station.toml`:
-  `[cameras]` `gripper = "physicalai/camera/UVCCamera/<index>/frame"`.
+  `[cameras]` `gripper = "physicalai/camera/UVCCamera/<index>/frame"`. A
+  string value names a camera's service; a table such as
+  `[cameras.overhead]` holds its `serial` (which also names its RealSense
+  service and the depth stream) and its `intrinsics`.
   While the HMI is attached, a camera stays open after Studio closes it
 - Metrics come from the monitor folder: the newest `monitor-*.csv`,
   `steps.csv`, `cycles.csv` and `trials*.csv`. Keep `pixi run monitor`
