@@ -48,7 +48,7 @@ type Stats = { mean: (number | null)[], min: (number | null)[],
   max: (number | null)[] }
 
 interface Phase {
-  kind: 'recording' | 'training' | 'policy' | 'loop'
+  kind: 'recording' | 'training' | 'cloud' | 'policy' | 'loop'
   label: string
   start: number
   end: number
@@ -93,6 +93,30 @@ interface Latency {
   p95_ms: number, n: number
 }
 
+interface ModalRun {
+  name: string, source: string, policy: string, gpu: string, start: number,
+  end: number, measured: boolean, outcome: string, steps: number | null,
+  epochs: number | null, best_action_error: number | null,
+  best_epoch: number | null, curve: [number, number][], wall_h: number,
+  cost_usd: number
+}
+
+interface ModalSummary {
+  gpu: string
+  usd_per_gpu_hour: number
+  runs: ModalRun[]
+  baseline: { name: string, best_action_error: number,
+    curve: [number, number][] } | null
+  helped: {
+    gpu_hours: number | null, cost_usd: number | null,
+    laptop_hours: number | null, best_run: string | null,
+    best_action_error: number | null, improvement_pct: number | null,
+    usd_per_pct: number | null, deployed_ms: number | null,
+    deployed_device: string, deployed_timed: boolean, laptop_runs: number,
+    laptop_run_hours: number | null
+  }
+}
+
 export interface Weekend {
   schema: number
   generated_utc: string
@@ -105,11 +129,13 @@ export interface Weekend {
   models: Curve[]
   anomaly: Anomaly[]
   latency: Latency[]
+  modal?: ModalSummary
 }
 
 const PHASE_NAMES: Record<Phase['kind'], string> = {
   recording: 'Recording demos',
-  training: 'Training',
+  training: 'Training on the station',
+  cloud: 'Cloud training (Modal)',
   policy: 'Policy runs',
   loop: 'Closed loop',
 }
@@ -117,10 +143,10 @@ const PHASE_NAMES: Record<Phase['kind'], string> = {
 const LANE_NAMES: Record<Phase['kind'], string> = {
   recording: 'Recording',
   training: 'Training',
+  cloud: 'Cloud',
   policy: 'Policy',
   loop: 'Loop',
 }
-const CLOUD = ', cloud,'
 
 interface ChartSpec {
   title: string
@@ -377,15 +403,14 @@ function phaseRects(phases: Phase[], x: (t: number) => number,
   return phases.map((p) => {
     const a = x(p.start)
     const w = Math.max(1.5, x(p.end) - a)
-    const cloud = p.detail.includes(CLOUD)
     const tip = `${PHASE_NAMES[p.kind]}: ${p.label}${p.detail
       ? `, ${p.detail}` : ''}, ${dayTime(p.start)} to ${clockTime(p.end)}`
-    const name = `${p.label}${cloud ? ' · cloud' : ''}`
+    const name = p.label
     const fits = name.length * LABEL_CHAR_PX + 2 * LABEL_PAD_PX < w
     const text = labels && fits
       ? `<text x="${(a + LABEL_PAD_PX).toFixed(1)}" y="${top + height / 2}"`
         + ` dy="0.35em">${escapeHtml(name)}</text>` : ''
-    return `<g class="ph ph-${p.kind}${cloud ? ' cloud' : ''}">`
+    return `<g class="ph ph-${p.kind}">`
       + `<rect x="${a.toFixed(1)}" y="${top}" width="${w.toFixed(1)}"`
       + ` height="${height}"><title>${escapeHtml(tip)}</title></rect>`
       + `${text}</g>`
@@ -453,8 +478,8 @@ function chart(d: Weekend, spec: ChartSpec, width: number, t0: number,
   const ticks = timeTicks(t0, t1, width).map((t) => `<text class="wk-axis"`
     + ` x="${x(t)}" y="${CHART_H - 6}" text-anchor="middle">`
     + `${clockTime(t)}</text>`).join('')
-  // Cloud training does not load the station: only the lane shows it.
-  const local = d.phases.filter((p) => !p.detail.includes(CLOUD))
+  // Cloud training does not load the station: only its lane shows it.
+  const local = d.phases.filter((p) => p.kind !== 'cloud')
   const bands = phaseRects(local, x, PAD_T, bottom - PAD_T, false)
   let marks = ''
   for (const line of spec.lines) {
@@ -502,7 +527,6 @@ function timelineHtml(d: Weekend, width: number): string {
   const kinds = Object.keys(PHASE_NAMES) as Phase['kind'][]
   const legend = kinds.map((k) => `<span class="wk-key ph-${k}">`
     + `${PHASE_NAMES[k]}</span>`).join('')
-    + '<span class="wk-key ph-training cloud">Training in the cloud</span>'
   return `<div class="wk-chart-head"><h3>What the station did</h3>`
     + `${legend}</div>${phaseLane(d, width, t0, t1)}`
     + CHARTS.map((spec) => chart(d, spec, width, t0, t1)).join('')
@@ -677,6 +701,146 @@ function anomalyHtml(rows: Anomaly[], width: number): string {
     + `${axis}${svg}${chance}</svg>`
 }
 
+// --------------------------------------------------------------- modal
+
+const KEPT = 'model kept'
+/** Categorical slots for the runs' curves, in fixed order. */
+const RUN_SLOTS = 8
+const CURVE_W = 640
+const CURVE_H = 220
+const CURVE_PAD_L = 44
+const CURVE_PAD_R = 120
+const CURVE_PAD_T = 12
+const CURVE_PAD_B = 28
+
+function stat(title: string, value: string, unit: string, sub: string):
+  string {
+  return '<section class="card wk-stat">'
+    + `<span class="t">${escapeHtml(title)}</span>`
+    + `<span class="v"><b>${value}</b><span class="u">${escapeHtml(unit)}`
+    + `</span></span><span class="s wrap">${sub}</span></section>`
+}
+
+function runCard(r: ModalRun, slot: number | null): string {
+  const kept = r.outcome === KEPT
+  const swatch = slot == null ? '' : `<span class="wk-swatch c${slot}">`
+    + '</span>'
+  const rows: [string, string][] = [
+    ['GPU', r.gpu],
+    ['Wall time', `${fmt(r.wall_h, 1)} h${r.measured ? '' : ' (est.)'}`],
+    ['Steps', r.steps == null ? '-' : r.steps.toLocaleString()],
+    ['Epochs', fmt(r.epochs, 0)],
+    ['Cost', `≈ ${fmt(r.cost_usd, 0)} USD`],
+    ['Best action error', r.best_action_error == null ? '-'
+      : `${fmt(r.best_action_error, 2)} (epoch ${r.best_epoch})`],
+  ]
+  return `<section class="wk-run${kept ? '' : ' dropped'}">`
+    + `<h3>${swatch}${escapeHtml(r.name)} <span class="mute">`
+    + `${escapeHtml(r.policy)}</span></h3>`
+    + `<span class="wk-outcome${kept ? ' kept' : ''}">`
+    + `${escapeHtml(r.outcome)}</span>`
+    + `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`)
+      .join('')}</dl>`
+    + `<p class="mute small">${dayTime(r.start)} to ${clockTime(r.end)}`
+    + `${r.source === 'studio' ? ', from Studio' : ', our script'}</p>`
+    + '</section>'
+}
+
+function curvesSvg(m: ModalSummary, curved: ModalRun[]): string {
+  const base = m.baseline
+  const lines = curved.map((r) => r.curve)
+  if (base) lines.push(base.curve)
+  const points = lines.flat()
+  if (!points.length) return ''
+  const xs = extent(points.map((p) => p[0])) ?? [0, 1]
+  const ys = extent(points.map((p) => p[1])) ?? [0, 1]
+  const step = niceStep(ys[1], Y_TICKS)
+  const hi = Math.ceil(ys[1] / step) * step
+  const right = CURVE_W - CURVE_PAD_R
+  const bottom = CURVE_H - CURVE_PAD_B
+  const x = (v: number) => CURVE_PAD_L + (v - xs[0]) / (xs[1] - xs[0] || 1)
+    * (right - CURVE_PAD_L)
+  const y = (v: number) => bottom - v / hi * (bottom - CURVE_PAD_T)
+  let grid = ''
+  for (let v = 0; v <= hi + step / 2; v += step) {
+    grid += `<line class="wk-grid" x1="${CURVE_PAD_L}" x2="${right}"`
+      + ` y1="${y(v)}" y2="${y(v)}"/><text class="wk-axis"`
+      + ` x="${CURVE_PAD_L - 6}" y="${y(v)}" dy="0.35em"`
+      + ` text-anchor="end">${fmt(v, 0)}</text>`
+  }
+  for (let e = xs[0]; e <= xs[1]; e += Math.max(1, Math.ceil(
+    (xs[1] - xs[0]) / 8))) {
+    grid += `<text class="wk-axis" x="${x(e)}" y="${CURVE_H - 8}"`
+      + ` text-anchor="middle">${e}</text>`
+  }
+  const path = (c: [number, number][]) => c.map((p, i) =>
+    `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('')
+  const end = (c: [number, number][], name: string, cls: string) => {
+    const last = c[c.length - 1]
+    return last ? `<text class="wk-end ${cls}" x="${x(last[0]) + 6}"`
+      + ` y="${y(last[1])}" dy="0.35em">${escapeHtml(name)}</text>` : ''
+  }
+  let marks = ''
+  if (base) {
+    marks += `<path class="wk-base" d="${path(base.curve)}"/>`
+      + end(base.curve, `${base.name} baseline`, 'base')
+  }
+  curved.forEach((r, i) => {
+    const slot = i % RUN_SLOTS + 1
+    marks += `<path class="wk-run-line c${slot}" d="${path(r.curve)}"/>`
+      + r.curve.map((p) => `<circle class="wk-run-dot c${slot}"`
+        + ` cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="4">`
+        + `<title>${escapeHtml(r.name)}, epoch ${p[0]}: ${p[1]}</title>`
+        + '</circle>').join('')
+      + end(r.curve, r.name, '')
+  })
+  return `<svg class="wk-curves" viewBox="0 0 ${CURVE_W} ${CURVE_H}"`
+    + ' role="img" aria-label="Validation action error per epoch">'
+    + `${grid}${marks}<text class="wk-axis" x="${right + 8}"`
+    + ` y="${CURVE_H - 8}">epoch</text></svg>`
+}
+
+function modalHtml(m: ModalSummary | undefined): string {
+  if (!m || !m.runs.length) {
+    return '<p class="mute">No Modal runs found.</p>'
+  }
+  const h = m.helped
+  const base = m.baseline
+  const curved = m.runs.filter((r) => r.curve.length
+    && r.policy !== 'act')
+  const slots = new Map(curved.map((r, i) => [r, i % RUN_SLOTS + 1]))
+  const tiles = [
+    stat('GPU hours offloaded', fmt(h.gpu_hours, 1), 'h',
+      `on an ${escapeHtml(m.gpu)}; the same steps take ≈ `
+      + `${fmt(h.laptop_hours, 0)} h on the laptop iGPU`),
+    stat('Action error vs ACT', h.improvement_pct == null ? '-'
+      : `−${fmt(h.improvement_pct, 0)}`, '%',
+      base && h.best_run ? `${escapeHtml(h.best_run)} `
+        + `${fmt(h.best_action_error, 2)} vs ${escapeHtml(base.name)} `
+        + `${fmt(base.best_action_error, 2)}` : 'no baseline'),
+    stat('Cost per % better', fmt(h.usd_per_pct, 2), 'USD',
+      `${fmt(h.cost_usd, 0)} USD in all, at ${fmt(m.usd_per_gpu_hour, 0)}`
+      + ' USD per GPU hour'),
+    stat('Runs on the Intel iGPU', fmt(h.deployed_ms, 0), 'ms',
+      `per 50-action chunk, OpenVINO on ${escapeHtml(h.deployed_device)}`
+      + `${h.deployed_timed ? '' : ' (measured, see vla-training.md)'}`
+      + ` · ${h.laptop_runs} runs, ${fmt(h.laptop_run_hours, 1)} h`),
+  ].join('')
+  const legend = curved.map((r) => `<span class="wk-key run c${slots.get(r)}">`
+    + `${escapeHtml(r.name)}</span>`).join('')
+    + (base ? `<span class="wk-key base">${escapeHtml(base.name)}`
+      + ' baseline</span>' : '')
+  return `<div class="wk-story">${tiles}</div>`
+    + '<div class="wk-modal-grid"><div>'
+    + `<div class="wk-chart-head"><h3>Validation action error per epoch`
+    + ' <span class="mute">lower is better</span></h3>'
+    + `${legend}</div>${curvesSvg(m, curved)}`
+    + '<p class="mute small">Each run is scored on its own dataset\'s'
+    + ' validation episodes, so compare trends, not decimals.</p></div>'
+    + `<div class="wk-runs">${m.runs.map((r) =>
+      runCard(r, slots.get(r) ?? null)).join('')}</div></div>`
+}
+
 function latencyHtml(rows: Latency[]): string {
   if (!rows.length) {
     return '<p class="mute">No timed steps yet (steps.csv).</p>'
@@ -712,6 +876,7 @@ export function renderWeekend(): void {
   fieldHtml('wk-models', modelsHtml(data.models))
   fieldHtml('wk-anomaly', anomalyHtml(data.anomaly,
     Math.max(MIN_WIDTH_PX, $('[data-f="wk-anomaly"]').clientWidth)))
+  fieldHtml('wk-modal', modalHtml(data.modal))
   fieldHtml('wk-latency', latencyHtml(data.latency))
   fieldHtml('wk-built', `Built from the station logs at `
     + `${escapeHtml(new Date(data.generated_utc).toLocaleString())} in `

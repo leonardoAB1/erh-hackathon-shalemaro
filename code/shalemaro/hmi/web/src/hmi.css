@@ -1539,6 +1539,7 @@ button:disabled {
 :root {
   --ph-recording: #257de0;
   --ph-training: #f47230;
+  --ph-cloud: #ee7fac;
   --ph-policy: #00b894;
   --ph-loop: #6a4ce2;
   --ph-alpha: 0.16;
@@ -1547,6 +1548,7 @@ button:disabled {
 [data-theme='dark'] {
   --ph-recording: #338ced;
   --ph-training: #e76624;
+  --ph-cloud: #e24d8b;
   --ph-policy: #00a888;
   --ph-loop: #9887ef;
   --ph-alpha: 0.22;
@@ -1711,6 +1713,7 @@ button:disabled {
 .wk-key.l2::before { height: 2px; background: var(--draw); }
 .wk-key.ph-recording::before { background: var(--ph-recording); }
 .wk-key.ph-training::before { background: var(--ph-training); }
+.wk-key.ph-cloud::before { background: var(--ph-cloud); }
 .wk-key.ph-policy::before { background: var(--ph-policy); }
 .wk-key.ph-loop::before { background: var(--ph-loop); }
 
@@ -1752,14 +1755,12 @@ button:disabled {
 .ph rect { fill-opacity: var(--ph-alpha); }
 .ph-recording rect { fill: var(--ph-recording); }
 .ph-training rect { fill: var(--ph-training); }
+.ph-cloud rect { fill: var(--ph-cloud); }
 .ph-policy rect { fill: var(--ph-policy); }
 .ph-loop rect { fill: var(--ph-loop); }
 
 /* The phase lane on top shows the phases at full strength. */
 .wk-chart:first-of-type .ph rect { fill-opacity: 0.85; }
-.wk-chart:first-of-type .ph.cloud rect { fill-opacity: 0.4; }
-.wk-chart:first-of-type .ph.cloud text { fill: var(--ink); }
-.wk-key.cloud::before { opacity: 0.4; }
 .ph text { fill: #fff; font-size: 0.6875rem; pointer-events: none; }
 
 .wk-cross {
@@ -1803,6 +1804,105 @@ button:disabled {
 .card-title .small { font-weight: 400; }
 .wk-bar-value { fill: var(--accent-ink); font-weight: 700; }
 .wk-bar.weak .wk-bar-value { fill: var(--card); }
+
+.wk-modal { display: flex; flex-direction: column; gap: 1rem; }
+.wk-stat .s.wrap { white-space: normal; }
+
+.wk-modal-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+  align-items: start;
+}
+
+.wk-curves { display: block; width: 100%; height: auto; }
+
+.wk-runs {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+.wk-run {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+}
+
+.wk-run.dropped { color: var(--mute); }
+.wk-run h3 { font-size: var(--text-sm); }
+
+.wk-run dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.75rem;
+  margin: 0.5rem 0 0.25rem;
+  font-size: var(--text-sm);
+}
+
+.wk-run dt { color: var(--mute); }
+.wk-run dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.wk-outcome {
+  display: inline-block;
+  margin-top: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: var(--text-xs);
+}
+
+.wk-outcome.kept { border-color: var(--ink); font-weight: 600; }
+
+.wk-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.375rem;
+  border-radius: 2px;
+  vertical-align: -0.05rem;
+}
+
+/* Run curves: the categorical slots in fixed order. */
+:root {
+  --run-1: #257de0; --run-2: #f47230; --run-3: #00b894; --run-4: #f2a600;
+  --run-5: #ee7fac; --run-6: #008a17; --run-7: #6a4ce2; --run-8: #ec4647;
+}
+
+[data-theme='dark'] {
+  --run-1: #338ced; --run-2: #e76624; --run-3: #00a888; --run-4: #d28e05;
+  --run-5: #e24d8b; --run-6: #0aac23; --run-7: #9887ef; --run-8: #eb6263;
+}
+
+.c1 { --run: var(--run-1); }
+.c2 { --run: var(--run-2); }
+.c3 { --run: var(--run-3); }
+.c4 { --run: var(--run-4); }
+.c5 { --run: var(--run-5); }
+.c6 { --run: var(--run-6); }
+.c7 { --run: var(--run-7); }
+.c8 { --run: var(--run-8); }
+.wk-swatch,
+.wk-key.run::before { background: var(--run); }
+.wk-key.run::before { height: 2px; }
+.wk-key.base::before { height: 0; border-top: 2px dashed var(--draw); }
+.wk-run-line { fill: none; stroke: var(--run); stroke-width: 2; }
+.wk-run-dot { fill: var(--card); stroke: var(--run); stroke-width: 2; }
+
+.wk-base {
+  fill: none;
+  stroke: var(--draw);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.wk-curves text { font-family: var(--font-sans); font-size: 0.75rem; }
+.wk-end { fill: var(--ink); font-weight: 600; }
+.wk-end.base { fill: var(--mute); font-weight: 400; }
+
+@container work (max-aspect-ratio: 5/4) {
+  .wk-modal-grid { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ------------------------------------------------------------- dialogs */
 

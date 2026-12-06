@@ -180,9 +180,9 @@ def test_training_jobs_and_models_from_studio(root: Path) -> None:
     copy = root / "modal-models" / "act" / "version_0" / "metrics.csv"
     write(copy, metrics.read_text().splitlines())
     data = build(root)
-    training = [p for p in data["phases"] if p["kind"] == "training"]
-    assert training[0]["label"] == "ACT"
-    assert "cloud" in training[0]["detail"]
+    cloud = [p for p in data["phases"] if p["kind"] == "cloud"]
+    assert cloud[0]["label"] == "ACT"
+    assert not [p for p in data["phases"] if p["kind"] == "training"]
     assert len(data["models"]) == 1  # the cloud copy is the same model
     assert data["models"][0]["train"] == [[1, 2.0]]
     assert window(data, "2026-12-06")["story"]["models_trained"] == 1
@@ -213,7 +213,7 @@ def test_fake_weekend_has_every_section(tmp_path: Path) -> None:
     write_fake_weekend(tmp_path, seed=1)
     data = build(tmp_path)
     kinds = {p["kind"] for p in data["phases"]}
-    assert kinds == {"recording", "training", "policy", "loop"}
+    assert kinds == {"recording", "training", "cloud", "policy", "loop"}
     assert [w["title"] for w in data["windows"]] == [
         "Weekend",
         "Sat 5 Dec",
@@ -223,3 +223,95 @@ def test_fake_weekend_has_every_section(tmp_path: Path) -> None:
     whole = window(data, "weekend")
     assert whole["kpis"]["success_pct"] is not None
     assert whole["story"]["energy_kwh"] > 0
+
+
+def write_run(root: Path, name: str, errors: list[float], kept: bool) -> Path:
+    rows = ["epoch,step,train/loss,val/action_error"]
+    rows += [f"{i},{(i + 1) * 100},1.0,{e}" for i, e in enumerate(errors)]
+    metrics = root / "modal-models" / name / "version_0" / "metrics.csv"
+    write(metrics, rows)
+    if kept:
+        (metrics.parents[1] / "model.ckpt").write_bytes(b"")
+    return metrics
+
+
+def test_modal_script_runs(root: Path) -> None:
+    import os
+
+    metrics = write_run(root, "ft", [7.0, 5.0, 6.0], kept=True)
+    dropped = write_run(root, "dropped", [8.0], kept=False)
+    os.utime(dropped, (SAT.timestamp(), SAT.timestamp()))
+    stop = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+    os.utime(metrics, (stop.timestamp() + 60, stop.timestamp() + 60))
+    apps = [
+        {"created_at": "2026-12-06 09:00:00+00:00", "stopped_at": str(stop)},
+        {"created_at": "2026-12-05 09:00:00+00:00", "stopped_at": None},
+    ]
+    write(root / MONITOR / "modal_apps.json", [json.dumps(apps)])
+    modal = build(root)["modal"]
+    runs = {r["name"]: r for r in modal["runs"]}
+    ft = runs["ft"]
+    assert ft["measured"] and ft["wall_h"] == 1.0
+    assert ft["cost_usd"] == 4.0
+    assert ft["best_action_error"] == 5.0 and ft["best_epoch"] == 1
+    assert ft["outcome"] == "model kept"
+    assert runs["dropped"]["outcome"] == "cancelled"
+    assert not runs["dropped"]["measured"]  # estimated from its steps
+    cloud = [p for p in build(root)["phases"] if p["kind"] == "cloud"]
+    assert {p["label"] for p in cloud} == {"ft", "dropped"}
+    assert modal["helped"]["deployed_ms"] == 78
+
+
+def test_modal_improvement_over_act(root: Path) -> None:
+    db_path = root / STUDIO_DB
+    db_path.parent.mkdir(parents=True)
+    db = sqlite3.connect(db_path)
+    db.execute(
+        "create table models (id, name, policy, created_at, train_job_id)"
+    )
+    db.execute(
+        "create table jobs (id, type, status, start_time, end_time, payload)"
+    )
+    db.execute(
+        "insert into models values ('a1', 'ACT', 'act', '2026-12-06', 'j1')"
+    )
+    db.execute(
+        "insert into jobs values ('j1', 'training', 'completed',"
+        " '2026-12-05 20:00:00', '2026-12-05 22:00:00', ?)",
+        (
+            json.dumps(
+                {"model_name": "ACT", "policy": "act", "remote_job_id": 1}
+            ),
+        ),
+    )
+    db.commit()
+    db.close()
+    write(
+        root / "studio" / "models" / "a1" / "version_0" / "metrics.csv",
+        ["epoch,step,val/action_error", "0,10,10.0", "1,20,8.0"],
+    )
+    write_run(root, "smolvla-ft", [6.0, 4.0], kept=True)
+    modal = build(root)["modal"]
+    assert modal["baseline"]["best_action_error"] == 8.0
+    helped = modal["helped"]
+    assert helped["best_run"] == "smolvla-ft"
+    assert helped["improvement_pct"] == 50
+    act = next(r for r in modal["runs"] if r["name"] == "ACT")
+    assert act["wall_h"] == 2.0 and act["source"] == "studio"
+
+
+def test_modal_collect_saves_the_app_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from shalemaro.bench import modal_runs
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> object:
+        assert cmd[1:] == ["-m", "modal", "app", "list", "--json"]
+        return subprocess.CompletedProcess(cmd, 0, '[{"app_id": "a"}]', "")
+
+    monkeypatch.setattr(modal_runs.subprocess, "run", fake_run)
+    out = tmp_path / "modal_apps.json"
+    assert modal_runs.collect("python", out) == 1
+    assert json.loads(out.read_text()) == [{"app_id": "a"}]

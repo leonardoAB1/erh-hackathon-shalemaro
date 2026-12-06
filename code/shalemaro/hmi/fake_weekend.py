@@ -9,17 +9,21 @@ through the real ``bench/weekend.py`` parser.
 import csv
 import json
 import math
+import os
 import random
 import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
+from shalemaro.bench.modal_runs import ACTION_ERROR
 from shalemaro.bench.trials import BAD, GOOD
 from shalemaro.bench.weekend import (
     INFERENCE_LOG,
     JOB_LOGS,
+    MODAL_APPS_FILE,
     MONITOR,
     RECORDING_EVENTS,
     STUDIO_DB,
@@ -86,13 +90,22 @@ class Job:
     hours: float
     cloud: bool
     loss0: float
+    error0: float
+    """Validation action error at the first epoch."""
 
 
 JOBS = (
-    Job("ACT", "act", START + timedelta(hours=6.5), 1.5, False, 5.0),
-    Job("SmolVLA", "smolvla", START + timedelta(hours=8.5), 6.0, True, 0.2),
-    Job("smolvla-ft", "smolvla", START + timedelta(hours=18), 3.0, True, 0.15),
+    Job("ACT", "act", START + timedelta(hours=6.5), 1.5, False, 5.0, 10.0),
+    Job("SmolVLA", "smolvla", START + timedelta(hours=8.5), 6, True, 0.2, 7.0),
+    Job("smolvla-ft", "smolvla", START + timedelta(hours=18), 3, True, 0.15, 6),
 )
+SCRIPT_RUN = Job(
+    "smolvla-ft2", "smolvla", START + timedelta(hours=21), 2.0, True, 0.1, 5
+)
+SCRIPT_EPOCHS = 30
+STEPS_PER_EPOCH = 50
+ERROR_EPOCHS = 10.0
+ERROR_FLOOR = 0.7
 POLICY_RUNS = tuple(
     START + timedelta(hours=24, minutes=12 * i) for i in range(6)
 )
@@ -206,7 +219,8 @@ def _studio(root: Path, rng: random.Random) -> dict[str, str]:
     (root / JOB_LOGS).mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(db_path)
     db.execute(
-        "create table models (id text, name text, policy text, created_at text)"
+        "create table models (id text, name text, policy text,"
+        " created_at text, train_job_id text)"
     )
     db.execute(
         "create table jobs (id text, type text, status text,"
@@ -215,6 +229,7 @@ def _studio(root: Path, rng: random.Random) -> dict[str, str]:
     ids = {}
     for job in JOBS:
         model_id = str(uuid.UUID(int=rng.getrandbits(128)))
+        job_id = str(uuid.UUID(int=rng.getrandbits(128)))
         ids[job.name] = model_id
         end = job.start + timedelta(hours=job.hours)
         payload = {
@@ -223,13 +238,19 @@ def _studio(root: Path, rng: random.Random) -> dict[str, str]:
             "remote_job_id": {"type": "modal"} if job.cloud else None,
         }
         db.execute(
-            "insert into models values (?, ?, ?, ?)",
-            (model_id, job.name, job.policy, f"{end:%Y-%m-%d %H:%M:%S}"),
+            "insert into models values (?, ?, ?, ?, ?)",
+            (
+                model_id,
+                job.name,
+                job.policy,
+                f"{end:%Y-%m-%d %H:%M:%S}",
+                job_id,
+            ),
         )
         db.execute(
             "insert into jobs values (?, 'training', 'completed', ?, ?, ?)",
             (
-                str(uuid.UUID(int=rng.getrandbits(128))),
+                job_id,
                 f"{job.start:%Y-%m-%d %H:%M:%S.%f}",
                 f"{end:%Y-%m-%d %H:%M:%S.%f}",
                 json.dumps(payload),
@@ -245,16 +266,46 @@ def _metrics(root: Path, model_id: str, job: Job, rng: random.Random) -> None:
     folder = root / "studio" / "models" / model_id / "version_0"
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "metrics.csv").open("w", newline="\n") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["epoch", "step", "train/loss", "val/loss"])
-        for epoch in range(STEPS_EPOCHS):
-            step = (epoch + 1) * 50
-            loss = job.loss0 * (math.exp(-epoch / LOSS_EPOCHS) + LOSS_FLOOR)
-            loss *= 1 + rng.uniform(-NOISE, NOISE)
-            writer.writerow([epoch, step, round(loss, 5), ""])
-            if epoch % VAL_EVERY == VAL_EVERY - 1:
-                val = round(loss * VAL_OVER_TRAIN, 5)
-                writer.writerow([epoch, step, "", val])
+        _curve_rows(csv.writer(handle), job, STEPS_EPOCHS, rng)
+
+
+def _curve_rows(writer: Any, job: Job, epochs: int, rng: random.Random) -> None:
+    writer.writerow(["epoch", "step", "train/loss", "val/loss", ACTION_ERROR])
+    for epoch in range(epochs):
+        step = (epoch + 1) * STEPS_PER_EPOCH
+        loss = job.loss0 * (math.exp(-epoch / LOSS_EPOCHS) + LOSS_FLOOR)
+        loss *= 1 + rng.uniform(-NOISE, NOISE)
+        writer.writerow([epoch, step, round(loss, 5), "", ""])
+        if epoch % VAL_EVERY == VAL_EVERY - 1:
+            val = round(loss * VAL_OVER_TRAIN, 5)
+            fall = math.exp(-epoch / ERROR_EPOCHS)
+            error = job.error0 * (ERROR_FLOOR + (1 - ERROR_FLOOR) * fall)
+            error *= 1 + rng.uniform(-NOISE, NOISE) / 2
+            writer.writerow([epoch, step, "", val, round(error, 3)])
+
+
+def _script_run(root: Path, rng: random.Random) -> None:
+    """A run of our Modal script, downloaded, with its app in the list."""
+    folder = root / "modal-models" / SCRIPT_RUN.name
+    (folder / "version_0").mkdir(parents=True, exist_ok=True)
+    (folder / "model.ckpt").write_bytes(b"")
+    metrics = folder / "version_0" / "metrics.csv"
+    with metrics.open("w", newline="\n") as handle:
+        _curve_rows(csv.writer(handle), SCRIPT_RUN, SCRIPT_EPOCHS, rng)
+    end = SCRIPT_RUN.start + timedelta(hours=SCRIPT_RUN.hours)
+    downloaded = (end + timedelta(minutes=5)).timestamp()
+    os.utime(metrics, (downloaded, downloaded))
+    apps = [
+        {
+            "app_id": "ap-fake",
+            "description": "shalemaro-finetune",
+            "state": "stopped",
+            "created_at": str(SCRIPT_RUN.start),
+            "stopped_at": str(end),
+        }
+    ]
+    path = root / MONITOR / MODAL_APPS_FILE
+    path.write_text(json.dumps(apps, indent=1) + "\n", newline="\n")
 
 
 def _inference(root: Path, ids: dict[str, str]) -> None:
@@ -341,3 +392,4 @@ def write_fake_weekend(root: Path, seed: int | None = None) -> None:
     _inference(root, ids)
     _loop(monitor, rng)
     _anomaly(root, rng)
+    _script_run(root, rng)

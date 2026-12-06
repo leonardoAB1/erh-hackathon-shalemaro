@@ -18,6 +18,8 @@ optional:
 - ``studio/logs/inference.log``: policy runs, with backend and device
 - ``studio/models/*/version_*/metrics.csv``, ``modal-models/...``: loss
 - ``*/results.csv``: Anomalib AUROC per camera, brick and model
+- ``modal-models/*`` and ``monitor/modal_apps.json``: cloud training on
+  Modal (``bench/modal_runs.py``)
 
 Output: series, phases (recording, training, policy runs, closed loop),
 story numbers and a judging scorecard (``bench/scorecard.py``) for the whole
@@ -51,6 +53,8 @@ from shalemaro.bench.trials import BAD, GOOD, TRIALS_FILE
 SCHEMA = 1
 MONITOR = "monitor"
 CACHE_FILE = "weekend.json"
+MODAL_APPS_FILE = "modal_apps.json"
+"""``modal app list --json``, saved by ``bench/modal_runs.py collect``."""
 CYCLES_FILE = "cycles.csv"
 RECORDING_EVENTS = Path("depth") / "recording_events.jsonl"
 STUDIO_DB = Path("studio") / "data" / "physicalai.db"
@@ -96,8 +100,8 @@ RECORDING = "recording"
 TRAINING = "training"
 POLICY = "policy"
 LOOP = "loop"
-STATION = "station"
 CLOUD = "cloud"
+"""Phase kind of a training run on a cloud GPU (Modal)."""
 
 POWER = "power_w"
 PLATFORM = "platform_w"
@@ -316,6 +320,8 @@ class Phase:
     end: float
     detail: str = ""
     count: int = 0
+    ref: str = ""
+    """The Studio job id, when the phase is one."""
 
 
 def _merge(
@@ -404,6 +410,9 @@ class Studio:
     policies: dict[str, str] = field(default_factory=dict)
     created: dict[str, float] = field(default_factory=dict)
     jobs: list[Phase] = field(default_factory=list)
+    """Training on the station (``TRAINING``) and in the cloud (``CLOUD``)."""
+    model_jobs: dict[str, str] = field(default_factory=dict)
+    """Model id to the id of the job that trained it."""
 
 
 def read_studio(root: Path) -> Studio:
@@ -416,16 +425,24 @@ def read_studio(root: Path) -> Studio:
     except sqlite3.Error:
         return studio
     try:
-        for model_id, name, policy, created in db.execute(
-            "select id, name, policy, created_at from models"
-        ):
+        try:
+            models = db.execute(
+                "select id, name, policy, created_at, train_job_id from models"
+            ).fetchall()
+        except sqlite3.OperationalError:  # an older Studio schema
+            models = db.execute(
+                "select id, name, policy, created_at, null from models"
+            ).fetchall()
+        for model_id, name, policy, created, job in models:
             studio.names[model_id] = name
+            if job:
+                studio.model_jobs[model_id] = job
             studio.policies[model_id] = policy
             t = _epoch(str(created)) if created else None
             if t is not None:
                 studio.created[model_id] = t
         rows = db.execute(
-            "select status, start_time, end_time, payload from jobs"
+            "select id, status, start_time, end_time, payload from jobs"
             " where type = 'training'"
         ).fetchall()
     except sqlite3.Error as error:
@@ -433,7 +450,7 @@ def read_studio(root: Path) -> Studio:
         rows = []
     finally:
         db.close()
-    for status, start, end, payload in rows:
+    for job_id, status, start, end, payload in rows:
         begin = _epoch(str(start)) if start else None
         finish = _epoch(str(end)) if end else None
         if begin is None or finish is None or finish <= begin:
@@ -442,15 +459,15 @@ def read_studio(root: Path) -> Studio:
             info = json.loads(payload or "{}")
         except json.JSONDecodeError:
             info = {}
-        where = CLOUD if info.get("remote_job_id") else STATION
         policy = info.get("policy") or ""
         studio.jobs.append(
             Phase(
-                TRAINING,
+                CLOUD if info.get("remote_job_id") else TRAINING,
                 str(info.get("model_name") or "training"),
                 begin,
                 finish,
-                f"{policy}, {where}, {status}",
+                f"{policy}, {status}",
+                ref=str(job_id),
             )
         )
     return studio
@@ -927,12 +944,10 @@ def window(src: Sources, start: float | None, end: float | None) -> dict:
         "recording_hours": _r(busy((e.start, e.end) for e in episodes), 2),
         "models_trained": len(models),
         "training_hours_station": _r(
-            busy((j.start, j.end) for j in jobs if f", {STATION}," in j.detail),
-            1,
+            busy((j.start, j.end) for j in jobs if j.kind == TRAINING), 1
         ),
         "training_hours_cloud": _r(
-            busy((j.start, j.end) for j in jobs if f", {CLOUD}," in j.detail),
-            1,
+            busy((j.start, j.end) for j in jobs if j.kind == CLOUD), 1
         ),
         "policy_runs": len(runs),
         "policy_hours": _r(run_s / HOUR_S, 2),
@@ -1000,6 +1015,7 @@ def _sources_signature(root: Path) -> list[list[Any]]:
     if monitor.is_dir():
         paths += [p for p in monitor.glob("*.csv*") if p.name != CACHE_FILE]
     paths += [root / RECORDING_EVENTS, root / STUDIO_DB, root / INFERENCE_LOG]
+    paths.append(monitor / MODAL_APPS_FILE)
     if (root / JOB_LOGS).is_dir():
         paths += list((root / JOB_LOGS).glob("*.log"))
     for folder in MODEL_FOLDERS:
@@ -1028,10 +1044,15 @@ def build(root: Path, buckets: MonitorBuckets | None = None) -> dict:
     if monitor.is_dir():
         buckets.update(monitor)
     studio = read_studio(root)
+    from shalemaro.bench.modal_runs import read_modal
+
     jobs = studio.jobs or job_log_phases(root)
     episodes = read_recordings(root)
     runs = read_policy_runs(root, studio.names)
     cycles = read_cycles(monitor)
+    steps = read_steps(monitor)
+    modal = read_modal(root, studio, runs, steps)
+    jobs = jobs + modal.phases
     src = Sources(
         buckets=buckets.buckets,
         episodes=episodes,
@@ -1040,7 +1061,7 @@ def build(root: Path, buckets: MonitorBuckets | None = None) -> dict:
         jobs=jobs,
         cycles=cycles,
         trials=read_trials(monitor),
-        steps=read_steps(monitor),
+        steps=steps,
     )
     phases = (
         recording_phases(episodes)
@@ -1084,6 +1105,7 @@ def build(root: Path, buckets: MonitorBuckets | None = None) -> dict:
         "models": [asdict(c) for c in src.curves],
         "anomaly": read_anomaly(root),
         "latency": latency(src.steps),
+        "modal": modal.summary,
     }
 
 
