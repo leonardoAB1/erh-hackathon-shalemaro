@@ -346,6 +346,29 @@ p {
   font-size: 1.4cqw;
 }
 
+.cams {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2cqw;
+  width: 78%;
+  margin-top: 2.5cqw;
+}
+
+.cams figure { margin: 0; }
+
+.cams img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: .3rem;
+}
+
+.cams figcaption {
+  margin-top: .3em;
+  color: var(--muted);
+  font-size: 1.5cqw;
+}
+
 .closing h2 { max-width: 14em; }
 .closing .note { color: var(--lime); }
 

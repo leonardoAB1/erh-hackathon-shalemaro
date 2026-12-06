@@ -146,20 +146,32 @@
         </div>
         <div>
           <p class="big">9-13 h</p>
-          <p><strong>same run on the laptop GPU</strong></p>
-          <p class="note">3.5 to 5 s per step</p>
+          <p><strong>same run on the laptop</strong></p>
+          <p class="note">GPU, 3.5 to 5 s per step</p>
         </div>
       </div>
-      <ul class="facts facts-row">
-        <li><strong>Teleoperated demos:</strong> Physical AI Studio,
-          LeRobot format, backed up to Hugging Face</li>
-        <li><strong>SmolVLA and ACT on Modal:</strong> SmolVLA fine-tuned,
-          ACT from scratch</li>
-        <li><strong>Why not local:</strong> too slow, and training would
-          block the robot, recording and inference</li>
-        <li><strong>Back to the edge:</strong> models import into Studio,
-          exported to OpenVINO for the laptop</li>
-      </ul>
+      <div class="cams">
+        <figure>
+          <img src="cam-overhead.jpg" width="640" height="480"
+               alt="Overhead camera: arm over the pick area, both bins">
+          <figcaption>overhead</figcaption>
+        </figure>
+        <figure>
+          <img src="cam-inspect.jpg" width="640" height="480"
+               alt="Side camera: gripper closing on a pink brick">
+          <figcaption>side</figcaption>
+        </figure>
+        <figure>
+          <img src="cam-gripper.jpg" width="640" height="480"
+               alt="Wrist camera: pink brick between the jaws">
+          <figcaption>wrist</figcaption>
+        </figure>
+      </div>
+      <!-- Speaker notes: teleoperated demos in Physical AI Studio, LeRobot
+           format, backed up to Hugging Face. SmolVLA fine-tuned and ACT
+           trained from scratch on Modal. Not local: too slow, and training
+           would block the robot, recording and inference. Models import
+           back into Studio and run on the laptop with OpenVINO. -->
     </section>
 
     <section class="slide" id="place" aria-labelledby="place-title">
