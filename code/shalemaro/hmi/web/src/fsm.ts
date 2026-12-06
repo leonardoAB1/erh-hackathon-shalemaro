@@ -27,6 +27,7 @@ export const ALLOWED: Record<Command, RunState[]> = {
   recalibrate: ['idle', 'stopped'],
   install_calibration: ['idle', 'stopped'],
   set_truth: ALL,
+  save_pose: ['idle', 'stopped'],
 }
 
 export const WHY_NOT: Record<Command, string> = {
@@ -48,6 +49,7 @@ export const WHY_NOT: Record<Command, string> = {
   recalibrate: 'Stop the run first',
   install_calibration: 'Stop the run first',
   set_truth: '',
+  save_pose: 'Stop the run first',
 }
 
 export const SCREEN_WORDS: Record<RunState, string> = {

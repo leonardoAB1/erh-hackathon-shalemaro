@@ -149,6 +149,7 @@ function act(el: HTMLElement): void {
     case 'test':
     case 'recalibrate':
     case 'install':
+    case 'save-pose':
       return testAct(el, send)
     case 'show-camera': {
       const cam = state.snapshot?.stations

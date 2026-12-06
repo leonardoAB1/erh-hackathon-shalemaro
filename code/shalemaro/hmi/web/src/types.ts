@@ -14,7 +14,7 @@ export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
   | 'bind_tag' | 'take_over' | 'run_test' | 'recalibrate'
-  | 'install_calibration' | 'set_truth'
+  | 'install_calibration' | 'set_truth' | 'save_pose'
 
 export interface Pose {
   frame: string
