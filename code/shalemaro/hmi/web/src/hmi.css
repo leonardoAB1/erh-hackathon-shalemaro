@@ -45,6 +45,7 @@
   --text-base: 1rem;
   --text-xl: 1.25rem;
   --text-big: 1.75rem;
+  --text-hero: 2.5rem;
   --gap: 0.5rem;
   --pad: 0.75rem;
   --radius: 3px;
@@ -1426,37 +1427,79 @@ button:disabled {
 
 /* --------------------------------------------------------- performance */
 
-.perf-tiles {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+/* Three tiers, ISA-101: large inference panels, a medium process row,
+   a small machine row. Grey by default; a value turns amber or red, with
+   its priority shape, only when abnormal. */
+.perf-group { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.group-title {
+  color: var(--mute);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.perf-tile .t {
+.perf-row { display: grid; gap: 1rem; }
+.perf-row:empty { display: none; }
+.perf-row.hero {
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+.perf-row.mid { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.perf-row.small {
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+
+.perf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--card);
+}
+.perf-panel.small { gap: 0.25rem; padding: 0.625rem 0.75rem; }
+.perf-panel.hero { padding: 1.25rem; border-color: var(--line-strong); }
+.perf-panel.ps-warn { border-color: var(--warn); }
+.perf-panel.ps-bad { border-color: var(--bad); }
+
+.pp-head {
   display: flex;
   align-items: center;
   gap: 0.375rem;
+  min-height: 1.375rem;
   color: var(--mute);
   font-size: var(--text-sm);
 }
+.hero .pp-head { color: var(--ink); font-size: var(--text-base); }
+.hero .pp-title { font-weight: 600; }
+.small .pp-head { font-size: var(--text-xs); }
+.pp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-mark { display: inline-flex; margin-left: auto; }
 
-.perf-tile .v {
+.pp-value {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.25rem;
-  margin-top: 0.25rem;
+  gap: 0.25rem 0.375rem;
 }
-
-.perf-tile .v b {
+.pp-value b {
   font-size: var(--text-big);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
+.hero .pp-value b { font-size: var(--text-hero); }
+.small .pp-value b { font-size: var(--text-xl); }
+.pp-value .u { color: var(--mute); font-size: var(--text-sm); }
+.hero .pp-value .u { font-size: var(--text-xl); }
+.pp-goal { margin-left: auto; color: var(--mute); font-size: var(--text-xs); }
+.ps-warn .pp-value b { color: var(--warn); }
+.ps-bad .pp-value b { color: var(--bad); }
 
-.perf-tile .u { color: var(--mute); font-size: var(--text-sm); }
-
-.perf-tile .s {
-  min-height: 1rem;
+.pp-sub {
   overflow: hidden;
   color: var(--mute);
   font-size: var(--text-xs);
@@ -1464,38 +1507,135 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
-.spark {
-  width: 7.5rem;
-  height: 1.75rem;
-  margin-top: 0.25rem;
+/* Analog bar: track, normal band (p50 to p95), target tick, marker. */
+.abar {
+  position: relative;
+  display: block;
+  height: 0.75rem;
+  margin: 0.25rem 0;
+  border-radius: var(--radius);
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.hero .abar { height: 1rem; }
+.small .abar { height: 0.5rem; margin: 0.125rem 0; }
+.abar > span { position: absolute; top: 0; bottom: 0; }
+.ab-zone { background: var(--bad-tint); }
+.ab-band { background: var(--line-strong); }
+.ab-goal {
+  top: -0.25rem !important;
+  bottom: -0.25rem !important;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--mute);
+}
+.ab-val {
+  top: -0.1875rem !important;
+  bottom: -0.1875rem !important;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.ps-warn .ab-val { background: var(--warn); }
+.ps-bad .ab-val { background: var(--bad); }
+.ab-scale {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  height: 1rem;
+  color: var(--mute);
+  font: var(--text-xs) var(--font-mono);
+}
+.ab-goal-label {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
-.spark path {
+/* Device comparison: p50 per device, the active one filled. */
+.cmp {
+  display: grid;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.25rem;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 4rem;
+  font-size: var(--text-xs);
+}
+.cmp-dev { font: 600 var(--text-xs) var(--font-mono); }
+.cmp-bar { height: 0.625rem; }
+.cmp-fill {
+  display: block;
+  height: 100%;
+  border: 1px solid var(--draw);
+  border-radius: 2px;
+}
+.cmp-fill.on { border-color: var(--ink); background: var(--ink); }
+.cmp-v { font-family: var(--font-mono); text-align: right; }
+.cmp-gain { font-size: var(--text-sm); font-weight: 600; }
+
+/* Trend: five minutes, dashed target line, 0 to max axis. */
+.trend {
+  display: grid;
+  gap: 0 0.375rem;
+  margin-top: 0.25rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'axis plot' '. foot';
+}
+.trend svg {
+  grid-area: plot;
+  width: 100%;
+  height: 4rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+.trend.mid svg { height: 2.5rem; }
+.tr-axis {
+  grid-area: axis;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--mute);
+  font: var(--text-xs) / 1 var(--font-mono);
+  text-align: right;
+}
+.tr-foot {
+  grid-area: foot;
+  display: flex;
+  justify-content: space-between;
+  color: var(--mute);
+  font-size: var(--text-xs);
+}
+.tr-line {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--ink);
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.tr-goal {
+  stroke: var(--mute);
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 
 .software { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 
-/* Scorecard: a neutral ring per judging criterion; color only marks a
-   KPI that is off target. Unmeasured KPIs and criteria are greyed. */
-.scorecard { margin-bottom: 1rem; }
+/* Scorecard strip: a small neutral ring per judging criterion, the KPIs
+   behind a toggle. Color only marks a KPI that is off target. */
 .scorecard .card-title { margin-bottom: 0; }
 .score-total b {
   font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
 }
-.score-grid {
+.score-strip {
   display: grid;
-  gap: 1rem 1.5rem;
-  margin-top: 0.75rem;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 }
-.crit-head { display: flex; align-items: center; gap: 0.75rem; }
-.crit-head > span { display: flex; flex-direction: column; }
-.ring { flex: none; width: 4rem; height: 4rem; }
+.criterion { display: flex; align-items: center; gap: 0.625rem; }
+.criterion > span { display: flex; flex-direction: column; }
+.ring { flex: none; width: 3rem; height: 3rem; }
 .ring-track { fill: none; stroke: var(--line-strong); stroke-width: 6; }
 .ring.none .ring-track { stroke-dasharray: 3 3; }
 .ring-value { fill: none; stroke: var(--draw-fill); stroke-width: 6; }
@@ -1503,10 +1643,22 @@ button:disabled {
   dominant-baseline: central;
   text-anchor: middle;
   fill: var(--ink);
-  font: 700 1.125rem var(--font-sans);
+  font: 700 1.25rem var(--font-sans);
 }
 .ring .ring-none { fill: var(--mute); font-weight: 400; }
-.kpis { margin-top: 0.5rem; font-size: var(--text-sm); }
+.score-details { margin-top: 0.75rem; }
+.score-details summary {
+  color: var(--mute);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.score-kpis {
+  display: grid;
+  gap: 1rem 1.5rem;
+  margin-top: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+.kpis { margin-top: 0.25rem; font-size: var(--text-sm); }
 .kpis li {
   display: grid;
   gap: 0.5rem;
