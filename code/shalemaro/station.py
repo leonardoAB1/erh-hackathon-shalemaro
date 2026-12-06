@@ -173,6 +173,7 @@ class StationCell:
         inspector: Any,
         session: Any,
         gripper_empty: float,
+        reconnect: Callable[[], None] | None = None,
     ) -> None:
         from shalemaro.perception import handeye, survey
         from shalemaro.perception.intrinsics import load_intrinsics
@@ -183,6 +184,7 @@ class StationCell:
         self.inspector = inspector
         self.session = session
         self.gripper_empty = gripper_empty
+        self.reconnect = reconnect
         self.intrinsics = load_intrinsics(config, "overhead")
         self.calibration = handeye.load()
         self.reference = survey.load_depth_reference(config)
@@ -253,6 +255,12 @@ class StationCell:
         from shalemaro.policy.studio import emergency_stop
 
         emergency_stop(self.session)
+
+    def reset(self) -> None:
+        """After an emergency stop: open the Studio session again."""
+        if self.session.connected or self.reconnect is None:
+            return
+        self.reconnect()
 
 
 def find_environment(settings: StudioSettings) -> tuple[str, dict]:
@@ -336,7 +344,11 @@ def _learned_pick(
         done=PoseReached(inspect_pose) if inspect_pose else None,
         backend=settings.backend,
     )
-    pending = skill.prepare()
+    _wait_loaded(skill.prepare(), skill, settings)
+    return skill
+
+
+def _wait_loaded(pending: Any, skill: Any, settings: StudioSettings) -> None:
     if pending is not None and (
         not pending.wait(LOAD_TIMEOUT_S) or pending.failed
     ):
@@ -344,7 +356,6 @@ def _learned_pick(
             f"Studio could not load {skill.name} on {settings.pick_device}: "
             f"{pending.error_text or 'timeout'}"
         )
-    return skill
 
 
 def build_station(
@@ -375,11 +386,14 @@ def build_station(
     from shalemaro.policy.joints import ArmJoints, GripperSettings
     from shalemaro.policy.kinematics import Kinematics
     from shalemaro.policy.monitors import stall_monitor
+    from shalemaro.policy.studio import StudioSession
     from shalemaro.policy.studio_arm import StudioArm
 
     raw = config.raw
     settings = StudioSettings.from_config(raw)
-    session, project_id = connect_studio(settings)
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
     arm = StudioArm(session)
     joints = ArmJoints.from_config(raw["arm"])
     gripper = GripperSettings.from_config(raw["arm"])
@@ -418,13 +432,24 @@ def build_station(
     )
     learned_pick = _learned_pick(settings, session, project_id, inspect_pose)
 
+    def reconnect() -> None:
+        open_session(session, project_id, environment, settings.environment)
+        if learned_pick is not None:
+            _wait_loaded(learned_pick.prepare(), learned_pick, settings)
+
     inspect_camera = cameras[INSPECT]
     inspector = build_inspector(raw, inspect_camera.latest)
     depth = DepthTap(
         camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
     cell = StationCell(
-        config, cameras[OVERHEAD], depth, inspector, session, gripper.empty
+        config,
+        cameras[OVERHEAD],
+        depth,
+        inspector,
+        session,
+        gripper.empty,
+        reconnect,
     )
 
     def overhead_overlay(frame: np.ndarray) -> np.ndarray:

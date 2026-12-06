@@ -370,6 +370,40 @@ def test_estop_from_any_step_aborts(step: Step) -> None:
     assert rig.orch.run_state is RunState.IDLE
 
 
+class ResettableCell(FakeCell):
+    def __init__(self, fail: bool = False) -> None:
+        super().__init__()
+        self.fail = fail
+        self.resets = 0
+
+    def reset(self) -> None:
+        self.resets += 1
+        if self.fail:
+            raise RuntimeError("Studio is not reachable")
+
+
+def test_reset_after_estop_reconnects_the_cell() -> None:
+    cell = ResettableCell()
+    rig = make_rig(cell)
+    rig.orch.command("estop")
+    rig.orch.command("reset")
+    assert cell.resets == 1
+    assert rig.orch.run_state is RunState.IDLE
+
+
+def test_failed_reconnect_keeps_the_run_aborted() -> None:
+    cell = ResettableCell(fail=True)
+    rig = make_rig(cell)
+    rig.orch.command("estop")
+    rig.orch.command("reset")
+    assert rig.orch.run_state is RunState.ABORTED
+    assert "not reachable" in rig.orch.cause
+    assert rig.orch.alarms["reset"].active
+    cell.fail = False
+    rig.orch.command("reset")
+    assert rig.orch.run_state is RunState.IDLE
+
+
 def test_estop_while_held_and_idle() -> None:
     for state_setup in ("idle", "held"):
         rig = make_rig(FakeCell(holding=[False]))

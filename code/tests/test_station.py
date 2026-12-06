@@ -146,3 +146,15 @@ def test_station_toml_names_a_default_brick() -> None:
     from shalemaro.detect.cell_parts import InspectSettings
 
     assert InspectSettings.from_config(load().raw).default_brick
+
+
+def test_reset_reconnects_only_a_closed_session() -> None:
+    calls: list[str] = []
+    station = cell(20.0)
+    station.reconnect = lambda: calls.append("reconnect")
+    station.reset()
+    assert calls == []
+    station.emergency_stop()
+    station.session.connected = False
+    station.reset()
+    assert calls == ["reconnect"]

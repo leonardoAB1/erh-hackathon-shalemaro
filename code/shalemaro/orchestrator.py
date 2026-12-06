@@ -118,6 +118,9 @@ class Cell(Protocol):
     def emergency_stop(self) -> None:
         """Cancel every motion and release torque."""
 
+    # Optional: ``reset()``, called on Reset to bring the cell back after an
+    # emergency stop (reconnect the arm). Raising keeps the run aborted.
+
 
 @dataclass
 class CycleRecord:
@@ -354,6 +357,20 @@ class Orchestrator:
         self._clear_alarms()
         self._clear_cycle()
         self.step = None
+        reconnect = getattr(self.cell, "reset", None)
+        if reconnect is not None:
+            try:
+                reconnect()
+            except Exception as error:  # noqa: BLE001 - shown as an alarm
+                self.run_state = RunState.ABORTED
+                self.cause = f"Reset failed: {error}"
+                self._raise(
+                    "reset",
+                    Priority.HIGH,
+                    self.cause,
+                    "Check Studio and the arm, then press Reset again",
+                )
+                return
         self.cause = ""
         self.run_state = RunState.IDLE
 
