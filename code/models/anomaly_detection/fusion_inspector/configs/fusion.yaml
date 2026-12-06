@@ -15,29 +15,29 @@ fusion:
 streams:
   inspection:
     source: 0               # camera index, a video file, or realsense:<serial>
-    yolo: weights/inspection_best.pt
+    yolo: weights/inspection.pt
     conf: 0.25
     max_det: 1              # one held brick
     pick: conf              # conf = most confident box; largest = biggest box
     crop: {pad: 0.10, size: 256}
-    anomaly: {model: AnomalyDINO, ckpt: results/anomaly_runs/inspection/model.ckpt}
+    anomaly: {model: AnomalyDINO, ckpt: code/models/anomaly_detection/results/anomaly_runs/inspection/inspection_anomalydino.ckpt}
     gates: {brightness: [25, 230], max_clipped: 20, max_motion: 0.5, edge_margin: 3, min_box: 0.02,
             min_sharpness: null}   # set min_sharpness from good still crops (see `sharpness` in the log)
   wrist:
     source: 1
-    yolo: weights/wrist_best.pt
+    yolo: weights/wrist.pt
     conf: 0.25
     max_det: 1
     pick: largest
     crop: {pad: 0.10, size: 256}
-    anomaly: {model: AnomalyDINO, ckpt: results/anomaly_runs/wrist/model.ckpt}   # or null = detect only
+    anomaly: {model: AnomalyDINO, ckpt: code/models/anomaly_detection/results/anomaly_runs/wrist/wrist_anomalydino.ckpt}   # or null = detect only
     gates: {brightness: [25, 230], max_clipped: 20, max_motion: 0.5, edge_margin: 3, min_box: 0.02}
   top:
     source: 2
-    yolo: weights/top_best.pt
+    yolo: weights/top.pt
     conf: 0.25
     max_det: 10             # several bricks on the table
     pick: conf
     crop: {pad: 0.10, size: 256}
-    anomaly: null           # top camera: find + locate only (anomaly there was weak, AUROC 0.48)
+    anomaly: {model: AnomalyDINO, ckpt: code/models/anomaly_detection/results/anomaly_runs/top/top_anomalydino.ckpt}    # top camera: find + locate only (anomaly there was weak, AUROC 0.48)
     gates: {brightness: [25, 230], max_clipped: 20, max_motion: 2.0, edge_margin: 3, min_box: 0.0005}

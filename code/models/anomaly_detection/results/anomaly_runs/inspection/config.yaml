@@ -1,0 +1,19 @@
+model:
+  name: AnomalyDINO
+  image_size: 256
+  params:
+    encoder_name: vit_small_patch14_dinov2
+    num_neighbours: 1
+    masking: false
+    coreset_subsampling: true
+    sampling_ratio: 0.1
+trainer:
+  max_epochs: 1
+  accelerator: auto
+data:
+  train_batch_size: 16
+  eval_batch_size: 4
+  num_workers: 0
+  seed: 0
+  root: /Users/mj/Documents/Projects/SO101-Anomaly-Detection/hackathon/train/data/anomalib/inspection
+config_file: /Users/mj/Documents/Projects/SO101-Anomaly-Detection/anomaly/configs/anomalydino.yaml

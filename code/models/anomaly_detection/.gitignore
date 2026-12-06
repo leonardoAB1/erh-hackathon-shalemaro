@@ -1,4 +1,3 @@
-# Training outputs and weights stay out of git (see README)
-results/
-weights/
+# Weights and checkpoints (*.pt, *.ckpt) are ignored by the root
+# .gitignore; configs, metrics and sweep CSVs are tracked.
 data/

@@ -1,0 +1,5 @@
+{
+  "image_AUROC": 0.9342105388641357,
+  "image_F1Score": 0.9387755393981934,
+  "threshold_normalised": 0.5
+}
