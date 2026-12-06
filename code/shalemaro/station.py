@@ -48,6 +48,7 @@ from shalemaro.orchestrator import (
 from shalemaro.skills import CycleContext, SkillStatus, failed
 
 STUDIO_SECTION = "studio"
+CAMERAS_SECTION = "cameras"
 DEFAULT_PROJECT = "erh-2026"
 DEFAULT_ENVIRONMENT = "shalemaro-data"
 DEFAULT_PICK_TASK = "pick up the lego brick"
@@ -57,6 +58,10 @@ DEPTH_RETRY_S = 2.0
 DEPTH_READ_TIMEOUT_S = 2.0
 SURVEY_FRESH_S = 1.0
 """A depth image older than this is not paired with the colour frame."""
+GRIPPER_JOINT = "gripper.pos"
+POSE_ERROR_CHECKS = 3
+"""Gripper tag looks in a row that disagree with FK before IK takes
+over: one bad detection is not enough."""
 CAMERA_SAVE_SHIFT_M = 0.002
 """Save the overhead camera pose when it moved more than this."""
 
@@ -182,6 +187,7 @@ class StationCell:
         inspector: Any,
         session: Any,
         gripper_empty: float,
+        reconnect: Callable[[], None] | None = None,
     ) -> None:
         from shalemaro.perception import handeye, survey
         from shalemaro.perception.intrinsics import load_intrinsics
@@ -192,6 +198,7 @@ class StationCell:
         self.inspector = inspector
         self.session = session
         self.gripper_empty = gripper_empty
+        self.reconnect = reconnect
         self.intrinsics = load_intrinsics(config, "overhead")
         self.calibration = handeye.load()
         self.reference = survey.load_depth_reference(config)
@@ -240,7 +247,7 @@ class StationCell:
     def holding_block(self) -> bool:
         from shalemaro.policy.arm import JOINTS
 
-        joints = self.session.joints
+        joints = self.session.joints()
         if not joints:
             raise RuntimeError("no joint state from Studio")
         return joints[JOINTS[-1]] > self.gripper_empty
@@ -249,19 +256,30 @@ class StationCell:
         return self.inspector.identify()
 
     def inspect(self, brick: str | None) -> Any:
-        return self.inspector.inspect(brick)
+        """The detector's result; for a brick with no model, an unsure
+        result, so the operator is asked instead of faulting the run."""
+        from shalemaro.detect.anomalib_ov import ModelNotFoundError
+
+        try:
+            return self.inspector.inspect(brick)
+        except ModelNotFoundError:
+            return no_model_result(brick)
 
     def emergency_stop(self) -> None:
         from shalemaro.policy.studio import emergency_stop
 
         emergency_stop(self.session)
 
+    def reset(self) -> None:
+        """After an emergency stop: open the Studio session again."""
+        if self.session.connected or self.reconnect is None:
+            return
+        self.reconnect()
 
-def _connect(settings: StudioSettings) -> tuple[Any, str]:
-    """A Studio session with the environment loaded, and the project id."""
+
+def find_environment(settings: StudioSettings) -> tuple[str, dict]:
+    """The project id and the saved environment, over Studio's REST API."""
     from shalemaro.policy.studio import (
-        StudioSession,
-        environment_draft,
         find_named,
         list_environments,
         list_projects,
@@ -278,17 +296,34 @@ def _connect(settings: StudioSettings) -> tuple[Any, str]:
             f"Studio is not reachable at {settings.host}: start it with "
             f"scripts/studio.sh ({error})"
         ) from error
-    session = StudioSession(settings.host)
-    session.connect(str(project["id"]))
+    return str(project["id"]), environment
+
+
+def open_session(
+    session: Any, project_id: str, environment: dict, name: str
+) -> None:
+    """Connect ``session`` and load the environment on it."""
+    from shalemaro.policy.studio import environment_draft
+
+    session.connect(project_id)
     loaded = session.load_environment(environment_draft(environment, False))
     if not loaded.wait(LOAD_TIMEOUT_S) or loaded.failed:
         session.close()
         raise StationError(
-            "Studio did not load the environment "
-            f"{settings.environment!r}: {loaded.error_text or 'timeout'}. "
+            f"Studio did not load the environment {name!r}: "
+            f"{loaded.error_text or 'timeout'}. "
             "Close any Studio page that holds a session on the robot."
         )
-    return session, str(project["id"])
+
+
+def connect_studio(settings: StudioSettings) -> tuple[Any, str]:
+    """A Studio session with the environment loaded, and the project id."""
+    from shalemaro.policy.studio import StudioSession
+
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
+    return session, project_id
 
 
 def _pose(raw: dict, name: str) -> tuple[dict[str, float] | None, str]:
@@ -409,6 +444,7 @@ def build_station(
         OVERHEAD,
         OVERHEAD_SERIAL,
         add_overlay,
+        camera_serial,
     )
     from shalemaro.perception.frames import invert
     from shalemaro.perception.survey import draw_overlay
@@ -420,11 +456,14 @@ def build_station(
     from shalemaro.policy.joints import ArmJoints, GripperSettings
     from shalemaro.policy.kinematics import Kinematics
     from shalemaro.policy.monitors import stall_monitor
+    from shalemaro.policy.studio import StudioSession
     from shalemaro.policy.studio_arm import StudioArm
 
     raw = config.raw
     settings = StudioSettings.from_config(raw)
-    session, project_id = _connect(settings)
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
     arm = StudioArm(session)
     joints = ArmJoints.from_config(raw["arm"])
     gripper = GripperSettings.from_config(raw["arm"])
@@ -471,6 +510,11 @@ def build_station(
     )
     _initial_pick(registry, loads)
 
+    def reconnect() -> None:
+        open_session(session, project_id, environment, settings.environment)
+        registry.release(Task.PICK)
+        _initial_pick(registry, loads)
+
     inspect_settings = InspectSettings.from_config(raw)
     if registry.active(Task.ANOMALY).kind is Kind.FUSION:
         inspect_settings.isolate = False  # YOLO finds the brick in the ROI
@@ -478,10 +522,16 @@ def build_station(
         cameras[INSPECT].latest, RegistryDetector(registry), inspect_settings
     )
     depth = DepthTap(
-        raw.get("cameras", {}).get("overhead_serial", OVERHEAD_SERIAL)
+        camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
     cell = StationCell(
-        config, cameras[OVERHEAD], depth, inspector, session, gripper.empty
+        config,
+        cameras[OVERHEAD],
+        depth,
+        inspector,
+        session,
+        gripper.empty,
+        reconnect,
     )
 
     def overhead_overlay(frame: np.ndarray) -> np.ndarray:
@@ -511,9 +561,105 @@ def build_station(
         on_set_device=lambda _model, device: inspector.set_device(device),
         registry=registry,
     )
-    orchestrator.supervisor.monitors.append(stall_monitor(arm))
+    supervisor = orchestrator.supervisor
+    supervisor.monitors.append(stall_monitor(arm))
+    supervisor.monitors.extend(
+        takeover_monitors(config, arm, joints, kinematics, cell)
+    )
+    supervisor.grasp_probe = grasp_probe(arm, gripper)
     orchestrator.devices = station_health(session, depth, calibration)
     return orchestrator
+
+
+NO_MODEL_SCORE = 0.0
+"""Score and threshold of ``no_model_result``: a zero margin is unsure."""
+
+
+def no_model_result(brick: str | None) -> Any:
+    """An unsure inspection: score on the threshold, so ``DECIDE`` asks."""
+    from shalemaro.detect.result import BAD, DefectResult
+
+    return DefectResult(BAD, NO_MODEL_SCORE, NO_MODEL_SCORE, brick=brick)
+
+
+def grasp_probe(arm: Any, gripper: Any) -> Callable[[], bool | None]:
+    """Whether the jaws hold a block now, from the gripper reading."""
+
+    def probe() -> bool | None:
+        joints = arm.read_joints()
+        if not joints or GRIPPER_JOINT not in joints:
+            return None
+        return bool(gripper.holds(joints[GRIPPER_JOINT]))
+
+    return probe
+
+
+def takeover_monitors(
+    config: CellConfig,
+    arm: Any,
+    joints: Any,
+    kinematics: Any,
+    cell: "StationCell",
+) -> list[Any]:
+    """Monitors that hand a learned step to IK: a joint near its limit,
+    and FK against the gripper tag when the hand-eye came from it."""
+    from shalemaro.perception.survey import gripper_tag_id
+    from shalemaro.perception.tags import detect_tags
+    from shalemaro.policy.kinematics import BASE_LINK, Kinematics
+    from shalemaro.policy.monitors import (
+        gripper_tag_pose,
+        joint_limit_monitor,
+        only_learned,
+        pose_error_monitor,
+    )
+
+    monitors = [
+        only_learned(
+            joint_limit_monitor(arm, joints, kinematics.lower, kinematics.upper)
+        )
+    ]
+    calibration = cell.calibration
+    tag = gripper_tag_id(config)
+    if (
+        tag is None
+        or calibration is None
+        or calibration.T_world_base is None
+        or calibration.T_link_tag is None
+        or not calibration.tag_link
+    ):
+        return monitors
+    tag_kinematics = Kinematics(base=BASE_LINK, tip=calibration.tag_link)
+    T_link_tag = calibration.T_link_tag
+
+    def detect(frame: np.ndarray) -> dict[int, np.ndarray]:
+        found = detect_tags(frame, cell.intrinsics, size_m=config.tag_size_m)
+        return {t.id: t.T_cam_tag for t in found}
+
+    def camera() -> np.ndarray | None:
+        latest = cell.calibration
+        return latest.T_world_cam.get("overhead") if latest else None
+
+    def tag_in_base() -> np.ndarray | None:
+        reading = arm.read_joints()
+        if not reading:
+            return None
+        q = joints.to_radians(reading)
+        if len(tag_kinematics.active) > len(q):
+            q = np.r_[q, joints.maps["gripper"].to_rad(reading[GRIPPER_JOINT])]
+        return tag_kinematics.fk(q) @ T_link_tag
+
+    seen = gripper_tag_pose(cell.overhead.latest, detect, tag, camera)
+    monitors.append(
+        only_learned(
+            pose_error_monitor(
+                seen,
+                tag_in_base,
+                calibration.T_world_base,
+                consecutive=POSE_ERROR_CHECKS,
+            )
+        )
+    )
+    return monitors
 
 
 def paste_crop(

@@ -28,9 +28,16 @@ from shalemaro.policy.ik_skill import (
 )
 from shalemaro.policy.joints import ArmJoints, GripperSettings
 from shalemaro.policy.kinematics import Kinematics
-from shalemaro.policy.monitors import pose_error_monitor, stall_monitor
+from shalemaro.policy.monitors import (
+    gripper_tag_pose,
+    joint_limit_monitor,
+    only_learned,
+    pose_error_monitor,
+    stall_monitor,
+)
 from shalemaro.policy.teach import teach
 from shalemaro.skills import (
+    GRASPED,
     CycleContext,
     FakeSkill,
     SkillState,
@@ -214,6 +221,9 @@ class SlowKinematics:
         self.release.wait(PLAN_TIMEOUT_S)
         return self.kin.solve_top_down(*args, **kwargs)
 
+    def fk(self, q):
+        return self.kin.fk(q)
+
 
 def test_start_returns_at_once_while_planning(kin, arm_joints):
     slow = SlowKinematics(kin)
@@ -300,6 +310,156 @@ def test_pose_error_monitor(kin):
     assert bad(ctx, FakeSkill("x"), 0.0) is FailReason.POSE_ERROR
     unseen = pose_error_monitor(lambda: None, fk, T, tol=0.01)
     assert unseen(ctx, FakeSkill("x"), 0.0) is None
+
+
+LOW_TIP_BASE = (0.22, -0.08, 0.02)
+"""A tip low over the table, away from the block: where a learned policy
+might leave the arm."""
+
+
+def low_pose(kin, arm_joints, gripper: float) -> dict[str, float]:
+    sol = kin.solve_top_down(np.array(LOW_TIP_BASE), 0.0, None, 0.15)
+    assert sol is not None
+    return {**arm_joints.to_robot(sol.q), "gripper.pos": gripper}
+
+
+def labels(skill, ctx, arm) -> list[str]:
+    return [w.label for w in skill.plan(ctx, arm.read_joints())]
+
+
+def test_pick_from_a_low_pose_rises_first(kin, arm_joints):
+    arm = FakeArm(joints=low_pose(kin, arm_joints, 20.0))
+    skill = pick(kin, arm_joints, arm)
+    ctx = block_ctx(0.42, 0.05)
+    assert labels(skill, ctx, arm)[:2] == ["clear", "pre_grasp"]
+    status = run(skill, ctx)
+    assert status.state is SkillState.DONE, status
+    assert arm.holding
+
+
+def test_pick_from_home_does_not_rise(kin, arm_joints):
+    arm = FakeArm(joints=dict(INSPECT))
+    skill = pick(kin, arm_joints, arm)
+    assert labels(skill, block_ctx(0.42, 0.05), arm)[0] == "pre_grasp"
+
+
+def test_pick_takes_over_with_the_block_in_the_jaws(kin, arm_joints):
+    arm = FakeArm(joints=low_pose(kin, arm_joints, 0.0), holding=True)
+    arm.joints["gripper.pos"] = arm.held
+    skill = pick(kin, arm_joints, arm)
+    ctx = block_ctx(0.42, 0.05)
+    ctx.extras[GRASPED] = True
+    assert labels(skill, ctx, arm) == ["close", "lift", "inspect"]
+    status = run(skill, ctx)
+    assert status.state is SkillState.DONE, status
+    assert arm.holding
+    for joint in JOINTS[:-1]:
+        assert arm.joints[joint] == pytest.approx(INSPECT[joint], abs=3.0)
+
+
+def test_pick_ignores_grasped_when_the_jaws_read_empty(kin, arm_joints):
+    arm = FakeArm(joints=low_pose(kin, arm_joints, 0.0))
+    skill = pick(kin, arm_joints, arm)
+    ctx = block_ctx(0.42, 0.05)
+    ctx.extras[GRASPED] = True
+    assert "descend" in labels(skill, ctx, arm)
+
+
+def test_place_from_a_low_pose_rises_first(kin, arm_joints):
+    arm = FakeArm(joints=low_pose(kin, arm_joints, 0.0), holding=True)
+    arm.joints["gripper.pos"] = arm.held
+    tray = Station(
+        "good",
+        StationRole.GOOD_TRAY,
+        "Good tray",
+        Locator.TAG,
+        "overhead",
+        tag=3,
+        pose=Pose(WORLD, 0.4, -0.1, 0.0, yaw=1.0),
+    )
+    skill = IkPlaceSkill(
+        arm, kin, arm_joints, T_base_world=T_base_world(), clock=Clock()
+    )
+    ctx = CycleContext(Step.PLACE, station=tray)
+    assert labels(skill, ctx, arm)[0] == "clear"
+    status = run(skill, ctx)
+    assert status.state is SkillState.DONE, status
+    assert not arm.holding
+
+
+def test_joint_limit_monitor_fires_when_a_joint_enters_the_band(
+    kin, arm_joints
+):
+    arm = FakeArm(rate=10.0)
+    q0 = arm_joints.to_radians(arm.joints)
+    lower, upper = q0 - 1.0, q0 + 1.0
+    pan = arm_joints.maps["shoulder_pan"]
+    upper[0] = pan.to_rad(30.0) if pan.scale > 0 else q0[0] + 1.0
+    lower[0] = pan.to_rad(30.0) if pan.scale < 0 else q0[0] - 1.0
+    monitor = joint_limit_monitor(arm, arm_joints, lower, upper, 0.05)
+    skill, ctx = FakeSkill("act"), CycleContext(Step.PICK)
+    assert monitor(ctx, skill, 0.0) is None
+    arm.send_targets({"shoulder_pan.pos": 40.0})
+    reasons = [monitor(ctx, skill, 0.1 * (t + 1)) for t in range(10)]
+    assert FailReason.JOINT_LIMIT in reasons
+
+
+def test_joint_limit_monitor_ignores_a_start_near_the_limit(arm_joints):
+    arm = FakeArm()
+    q0 = arm_joints.to_radians(arm.joints)
+    monitor = joint_limit_monitor(arm, arm_joints, q0 - 1.0, q0 + 0.01)
+    ctx = CycleContext(Step.PICK)
+    assert monitor(ctx, FakeSkill("act"), 0.0) is None
+    assert monitor(ctx, FakeSkill("act"), 0.1) is None
+
+
+def test_only_learned_skips_the_fallback():
+    always = only_learned(lambda ctx, skill, elapsed: FailReason.STALL)
+    ctx = CycleContext(Step.PICK)
+    assert always(ctx, FakeSkill("act"), 0.0) is FailReason.STALL
+    assert always(ctx, FakeSkill("ik", Strategy.IK), 0.0) is None
+
+
+def test_pose_error_monitor_needs_consecutive_checks(kin):
+    q = np.zeros(5)
+    seen = kin.fk(q)
+    seen[0, 3] += 0.05
+    monitor = pose_error_monitor(
+        lambda: seen, lambda: kin.fk(q), np.eye(4), tol=0.01, consecutive=3
+    )
+    ctx = CycleContext(Step.PICK)
+    reasons = [monitor(ctx, FakeSkill("x"), 0.0) for _ in range(3)]
+    assert reasons == [None, None, FailReason.POSE_ERROR]
+
+
+def test_gripper_tag_pose_looks_at_most_every_period():
+    T_world_cam = np.eye(4)
+    T_world_cam[2, 3] = 1.0
+    T_cam_tag = np.eye(4)
+    T_cam_tag[0, 3] = 0.1
+    looks = []
+
+    def detect(frame):
+        looks.append(frame)
+        return {7: T_cam_tag}
+
+    now = {"t": 0.0}
+    pose = gripper_tag_pose(
+        lambda: np.zeros((2, 2)),
+        detect,
+        7,
+        lambda: T_world_cam,
+        period_s=0.5,
+        clock=lambda: now["t"],
+    )
+    first = pose()
+    assert first is not None
+    assert first[:3, 3] == pytest.approx([0.1, 0.0, 1.0])
+    now["t"] = 0.2
+    assert pose() is None
+    now["t"] = 0.6
+    assert pose() is not None
+    assert len(looks) == 2
 
 
 def test_teach_prints_toml():

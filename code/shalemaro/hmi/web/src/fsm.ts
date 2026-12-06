@@ -22,6 +22,7 @@ export const ALLOWED: Record<Command, RunState[]> = {
   set_device: ['idle', 'stopped'],
   swap_model: ['idle', 'stopped', 'held'],
   bind_tag: ['idle', 'stopped'],
+  take_over: ['running'],
 }
 
 export const WHY_NOT: Record<Command, string> = {
@@ -38,6 +39,7 @@ export const WHY_NOT: Record<Command, string> = {
   set_device: 'Stop the run first',
   swap_model: 'Pause or stop the run first',
   bind_tag: 'Stop the run first',
+  take_over: 'Only while a learned skill moves the arm',
 }
 
 export const SCREEN_WORDS: Record<RunState, string> = {

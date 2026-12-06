@@ -519,3 +519,18 @@ def test_release_torque_is_explicit() -> None:
     session, transport = connect()
     session.release_torque()
     assert transport.sent[-1]["command"] == "release_torque"
+
+
+def test_reconnect_after_close_drops_the_old_state() -> None:
+    session, transport = connect()
+    state(transport, model={"model_id": "m"})
+    observe(transport, {"gripper.pos": 5.0})
+    session.close()
+    transport.on_close("closed by us")
+    assert not session.connected
+    session.connect(PROJECT)
+    assert not session.connected
+    assert session.joints() is None
+    assert session.model() is None
+    state(transport)
+    assert session.connected

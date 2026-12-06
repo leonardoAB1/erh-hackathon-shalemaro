@@ -6,6 +6,12 @@ one plans joint-space waypoints in a background thread started by
 moves towards the next waypoint at a speed limit, so every call returns
 at once. ``cancel`` holds the arm and drops a plan still in progress.
 
+Every plan starts from the joints the arm has now, not from home, so a
+skill can take over from a learned policy at any moment. A pick that
+takes over with the block already in the jaws (``GRASPED`` in the
+context's extras) closes, lifts and goes to the inspect pose; an arm low
+over the table rises first.
+
 Poses arrive in the ``world`` frame and are moved into the robot base with
 ``T_base_world`` (from the hand-eye calibration). Poses already in
 ``base`` are used as they are.
@@ -22,9 +28,15 @@ import numpy as np
 from shalemaro.contracts import BASE, WORLD, FailReason, Pose, Strategy
 from shalemaro.policy.arm import ArmCommander
 from shalemaro.policy.joints import ArmJoints, GripperSettings
-from shalemaro.policy.kinematics import IK_SEEDS, IK_TILT_SEEDS, Kinematics
+from shalemaro.policy.kinematics import (
+    IK_SEEDS,
+    IK_TILT_SEEDS,
+    JAW_AXIS,
+    Kinematics,
+)
 from shalemaro.skills import (
     DONE,
+    GRASPED,
     RUNNING,
     CycleContext,
     SkillState,
@@ -64,6 +76,8 @@ to this much; the wrist cannot point straight down from high up."""
 GRASP_MAX_TILT_RAD = 0.15
 """At the grasp itself the jaws stay close to vertical."""
 GRASP_YAW_OFFSET_RAD = math.pi / 2
+RISE_TOL_M = 0.01
+"""A tip this far or more below a safe height rises straight up first."""
 """A block's yaw is its long axis; the jaws close across it."""
 
 DROP_OFFSET_M = (0.0, 0.0, 0.0)
@@ -309,6 +323,34 @@ class PlanError(Exception):
 
 class _IkSkill(_WaypointSkill):
     kinematics: Kinematics
+    joints: ArmJoints
+
+    def _tip(self, joints: Mapping[str, float]) -> tuple[np.ndarray, float]:
+        """Tip position in base and its jaw yaw, from the measured joints."""
+        pose = self.kinematics.fk(self.joints.to_radians(joints))
+        jaw = pose[:3, JAW_AXIS]
+        return pose[:3, 3], math.atan2(jaw[1], jaw[0])
+
+    def _rise(
+        self, label: str, joints: Mapping[str, float], z: float
+    ) -> Waypoint | None:
+        """Straight up from where the tip is to height ``z`` in base, or
+        None when it is high enough or that is out of reach (the next
+        waypoint then goes there directly)."""
+        tip, yaw = self._tip(joints)
+        if tip[2] > z - RISE_TOL_M:
+            return None
+        sol = self.kinematics.solve_top_down(
+            np.array([tip[0], tip[1], z]),
+            yaw,
+            self.joints.to_radians(joints),
+            APPROACH_MAX_TILT_RAD,
+            IK_TILT_SEEDS,
+        )
+        if sol is None:
+            return None
+        target = self.joints.to_robot(sol.q)
+        return Waypoint({**target, GRIPPER: joints[GRIPPER]}, label)
 
     def _solve(
         self,
@@ -328,8 +370,10 @@ class _IkSkill(_WaypointSkill):
 class IkPickSkill(_IkSkill):
     """Pick a block by IK and present it at the taught inspect pose.
 
-    Pre-grasp above the block, open, descend, close, check the grasp,
-    lift, then the inspect pose with the jaws kept closed.
+    From wherever the arm is: up first if the tip is low, pre-grasp
+    above the block, open, descend, close, check the grasp, lift, then
+    the inspect pose with the jaws kept closed. Taking over with the
+    block already in the jaws, it closes, lifts and goes to inspect.
     """
 
     name = "ik_pick"
@@ -355,6 +399,8 @@ class IkPickSkill(_IkSkill):
     def plan(
         self, ctx: CycleContext, joints: dict[str, float]
     ) -> list[Waypoint]:
+        if ctx.extras.get(GRASPED) and joints[GRIPPER] > self.gripper.empty:
+            return self._finish_held(ctx, joints)
         target = ctx.target or (ctx.block.pose if ctx.block else None)
         if target is None:
             raise PlanError(FailReason.ERROR, "no block pose")
@@ -394,7 +440,9 @@ class IkPickSkill(_IkSkill):
         g = self.gripper
         closed = {GRIPPER: g.close}
         inspect = {**self.inspect, **closed}
+        clear = self._rise("clear", joints, grasp[2] + APPROACH_HEIGHT_M)
         return [
+            *([clear] if clear is not None else []),
             Waypoint({**pre, GRIPPER: joints[GRIPPER]}, "pre_grasp"),
             Waypoint({**pre, GRIPPER: g.open}, "open", GRIP_SETTLE_S),
             Waypoint({**down, GRIPPER: g.open}, "descend"),
@@ -402,6 +450,34 @@ class IkPickSkill(_IkSkill):
             Waypoint({**lift, **closed}, "lift", 0.0, self._held),
             Waypoint(inspect, "inspect", 0.0, self._still_held),
         ]
+
+    def _finish_held(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        """The block is already in the jaws: close them where the arm is,
+        lift, then the inspect pose."""
+        body = {k: v for k, v in joints.items() if k != GRIPPER}
+        closed = {GRIPPER: self.gripper.close}
+        tip, _ = self._tip(joints)
+        lift_z = tip[2] + LIFT_HEIGHT_M
+        target = ctx.target or (ctx.block.pose if ctx.block else None)
+        pose = to_base(target, self.T_base_world) if target else None
+        if pose is not None:
+            lift_z = pose.z + GRASP_Z_OFFSET_M + LIFT_HEIGHT_M
+        lift = self._rise("lift", joints, lift_z)
+        waypoints = [
+            Waypoint({**body, **closed}, "close", GRIP_SETTLE_S, self._held)
+        ]
+        if lift is not None:
+            lift.targets.update(closed)
+            lift.check = self._held
+            waypoints.append(lift)
+        waypoints.append(
+            Waypoint(
+                {**self.inspect, **closed}, "inspect", 0.0, self._still_held
+            )
+        )
+        return waypoints
 
     def _held(self, measured: dict[str, float]) -> SkillStatus | None:
         if measured[GRIPPER] < self.gripper.empty:
@@ -415,10 +491,11 @@ class IkPickSkill(_IkSkill):
 
 
 class IkPlaceSkill(_IkSkill):
-    """Drop the held block on the target tray.
+    """Drop the held block on the target tray, from wherever the arm is.
 
-    Above the drop point (the tray pose plus ``drop_offset``), down a
-    little, open, back up.
+    Up first if the tip is below the drop height, then above the drop
+    point (the tray pose plus ``drop_offset``), down a little, open, back
+    up.
     """
 
     name = "ik_place"
@@ -476,7 +553,11 @@ class IkPlaceSkill(_IkSkill):
         g = self.gripper
         closed = {GRIPPER: g.close}
         opened = {GRIPPER: g.open}
+        clear = self._rise("clear", joints, drop[2] + DROP_ABOVE_M)
+        if clear is not None:
+            clear.targets.update(closed)
         return [
+            *([clear] if clear is not None else []),
             Waypoint({**above, **closed}, "above"),
             Waypoint({**lower, **closed}, "lower"),
             Waypoint({**lower, **opened}, "release", GRIP_SETTLE_S),

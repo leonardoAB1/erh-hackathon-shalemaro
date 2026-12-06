@@ -34,6 +34,25 @@ def failed(reason: FailReason, detail: str = "") -> SkillStatus:
     return SkillStatus(SkillState.FAILED, reason, detail)
 
 
+HANDOVER = "handover"
+"""``CycleContext.extras`` key: a ``Handover`` from the skill before."""
+GRASPED = "grasped"
+"""``CycleContext.extras`` key: True when the jaws held the block at the
+handover."""
+
+
+@dataclass(frozen=True)
+class Handover:
+    """What a cancelled skill leaves to the one that takes over."""
+
+    skill: str
+    status: SkillStatus
+    progress: str = ""
+    """Its phase when it stopped, if it reports one."""
+    grasped: bool | None = None
+    """Whether the jaws held the block, None when not known."""
+
+
 @dataclass
 class CycleContext:
     """What a skill needs to know about the step it runs."""
