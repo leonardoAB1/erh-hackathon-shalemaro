@@ -7,7 +7,7 @@ outputs/
 
 # Model weights and checkpoints; shipped OpenVINO IR goes in code/models/
 checkpoints/
-*.pt
+
 *.pth
 *.ckpt
 *.safetensors
