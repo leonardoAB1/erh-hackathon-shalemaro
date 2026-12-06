@@ -15,7 +15,7 @@ fusion:
 streams:
   inspection:
     source: 0               # camera index, a video file, or realsense:<serial>
-    yolo: weights/inspection_best.pt
+    yolo: weights/inspection.pt
     conf: 0.25
     max_det: 1              # one held brick
     pick: conf              # conf = most confident box; largest = biggest box
@@ -25,7 +25,7 @@ streams:
             min_sharpness: null}   # set min_sharpness from good still crops (see `sharpness` in the log)
   wrist:
     source: 1
-    yolo: weights/wrist_best.pt
+    yolo: weights/wrist.pt
     conf: 0.25
     max_det: 1
     pick: largest
@@ -34,7 +34,7 @@ streams:
     gates: {brightness: [25, 230], max_clipped: 20, max_motion: 0.5, edge_margin: 3, min_box: 0.02}
   top:
     source: 2
-    yolo: weights/top_best.pt
+    yolo: weights/top.pt
     conf: 0.25
     max_det: 10             # several bricks on the table
     pick: conf
