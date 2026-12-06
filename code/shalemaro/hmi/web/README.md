@@ -45,6 +45,15 @@ this folder run `pnpm dev`. Vite proxies `/ws`, `/stream` and `/api` to
 - No motion. No transitions, keyframes, tweening or blinking: a new
   state swaps in a new static drawing
 - Never colour alone: every state has a shape or icon and a word
+- Normal is neutral (ISA-101): ink and grey for normal states, teal only
+  for the one active element, amber and red only for abnormal states.
+  Healthy devices draw no symbol; only those to check get NE 107 marks
+- Icons are outlined Lucide glyphs in two sizes, `--icon-sm` inline
+  with text and `--icon-md` on buttons, the rail and status symbols
+- Drawings are flat 2D but true to the real parts and their
+  proportions: the SO-101 gripper from the side facing the operator,
+  the RealSense D435 front, the tape square, the plates with their
+  AprilTags, Duplo bricks with studs
 - Contrast of at least 3:1 for every drawing in both themes. Every
   button takes clicks across at least 44 px
 - Escape stops the arm, like STOP, unless a dialog or popover is open

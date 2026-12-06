@@ -1,13 +1,15 @@
 // Small marks as HTML: run state, alarm priority, device health and the
 // device chip. Always a shape or icon plus a word, never colour alone.
+// ISA-101: a normal state is neutral ink; amber and red are kept for the
+// abnormal ones, so they stand out.
 import { icon } from './drawings'
 import { SCREEN_WORDS } from './fsm'
 import { escapeHtml } from './model'
 import type { Health, Priority, RunState } from './types'
 
 const STATE_LOOK: Record<RunState, { icon: string, tone: string }> = {
-  idle: { icon: 'i-dot', tone: 'st-ok' },
-  running: { icon: 'i-play', tone: 'st-ok' },
+  idle: { icon: 'i-circle', tone: 'st-ink' },
+  running: { icon: 'i-play', tone: 'st-ink' },
   holding: { icon: 'i-pause', tone: 'st-warn' },
   held: { icon: 'i-pause', tone: 'st-warn' },
   stopping: { icon: 'i-square', tone: 'st-mute' },
@@ -19,7 +21,7 @@ const STATE_LOOK: Record<RunState, { icon: string, tone: string }> = {
 export function stateLabel(state: RunState | null | undefined,
   reconnecting: boolean): string {
   if (reconnecting || !state) {
-    return `<span class="state-label st-mute">${icon('i-wifi-off')}`
+    return `<span class="state-label st-warn">${icon('i-wifi-off')}`
       + 'Reconnecting</span>'
   }
   const look = STATE_LOOK[state]

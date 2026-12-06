@@ -4,9 +4,15 @@
    transitions, animations or blinking; a state change applies at once.
 
    ISA-101: neutral greys, one calm accent for selection and primary
-   actions, saturated colour only for states and alarms. */
+   actions, saturated colour only for abnormal states and alarms. A
+   normal state is ink, never green.
+
+   Icons: outlined only, two sizes, --icon-sm inline with text and
+   --icon-md on buttons, the rail and status symbols. */
 
 :root {
+  --icon-sm: 1rem;
+  --icon-md: 1.25rem;
   --page: #f3f3f5;
   --card: #ffffff;
   --line: #e3e3e8;
@@ -126,8 +132,8 @@ select {
 .grow { flex: 1; }
 
 .icon {
-  width: 1rem;
-  height: 1rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -325,25 +331,33 @@ button:disabled {
 
 .marks {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.625rem;
 }
 
 .ne107 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1rem;
-  height: 1rem;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex: none;
   border-radius: 2px;
   color: #fff;
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   font-weight: 800;
 }
 
-.ne107 .icon { width: 0.6875rem; height: 0.6875rem; stroke-width: 3.5; }
+.ne-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .ne-ok { background: var(--ok); }
 .ne-check { background: var(--warn); }
-.ne-out_of_spec { background: var(--p3); }
+.ne-out_of_spec { background: var(--p3); color: #1d1d22; }
 .ne-maintenance { background: var(--accent); }
 .ne-failure { background: var(--bad); }
 
@@ -373,6 +387,9 @@ button:disabled {
   padding: 0.375rem 1rem;
 }
 
+/* The quietest control in the bar: no frame until hovered. */
+.theme-btn { border-color: transparent; background: none; }
+.theme-btn:hover { border-color: var(--line); }
 .theme-btn .to-light { display: none; }
 [data-theme='dark'] .theme-btn .to-light { display: block; }
 [data-theme='dark'] .theme-btn .to-dark { display: none; }
@@ -393,7 +410,11 @@ button:disabled {
   letter-spacing: 0.05em;
 }
 
-.stop .icon { width: 1.25rem; height: 1.25rem; }
+.stop .icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  stroke-width: 2.5;
+}
 
 /* A narrow bar folds Mode and Block into Details, then Devices too;
    Machine, Alarms and STOP always show. */
@@ -415,7 +436,7 @@ button:disabled {
   white-space: nowrap;
 }
 
-.st-ok { color: var(--ok); }
+.st-ink { color: var(--ink); }
 .st-warn { color: var(--warn); }
 .st-mute { color: var(--mute); }
 .st-bad { color: var(--bad); }
@@ -494,7 +515,7 @@ button:disabled {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.rail .icon { width: 1.25rem; height: 1.25rem; }
+.rail .icon { width: var(--icon-md); height: var(--icon-md); }
 
 .rail-count {
   padding: 0 0.375rem;
@@ -692,12 +713,11 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  color: var(--ok);
+  color: var(--mute);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.cam-head .fps .icon { width: 0.625rem; height: 0.625rem; }
 .cam-head .look {
   color: var(--accent);
   font-size: var(--text-xs);
@@ -747,7 +767,7 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
-.nosignal .icon { width: 1.5rem; height: 1.5rem; }
+.nosignal .icon { width: var(--icon-md); height: var(--icon-md); }
 
 /* ------------------------------------------------------------ process */
 
@@ -849,7 +869,6 @@ button:disabled {
 .events-list li.warn { color: var(--warn); }
 .events-list time { font: var(--text-xs) var(--font-mono); color: var(--mute); }
 .events-list .text { overflow: hidden; text-overflow: ellipsis; }
-.events-list .icon { width: 0.875rem; height: 0.875rem; }
 
 /* --------------------------------------------------------------- deck */
 
@@ -982,7 +1001,7 @@ button:disabled {
   justify-content: center;
   min-width: 4rem;
   padding: 0.25rem 0.5rem;
-  border: 3px solid var(--accent);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--card);
 }
@@ -1119,8 +1138,9 @@ button:disabled {
   font-weight: 600;
 }
 
-.verdict .icon { width: 1.125rem; height: 1.125rem; stroke-width: 2.25; }
+.verdict .icon { width: var(--icon-md); height: var(--icon-md); }
 .v-bad { color: var(--bad); }
+.v-unsure { color: var(--warn); }
 
 /* The Home strip: as high as its content. */
 .home-tile {
@@ -1216,8 +1236,7 @@ button:disabled {
 }
 
 .step.active .step-name { font-weight: 700; }
-.step .icon { width: 1rem; height: 1rem; }
-.step.done .icon { color: var(--ok); }
+.step.done .icon { color: var(--ink); }
 .step.active .icon { color: var(--accent); }
 .step .short { display: none; }
 
@@ -1320,7 +1339,10 @@ button:disabled {
   stroke-width: 2;
 }
 
-.lens-glint { fill: var(--soft); }
+/* The camera's black glass and its lenses: dark in either theme, as on
+   the real D435, with a ring that keeps 3:1 on the glass. */
+.cam-glass { fill: var(--tape); stroke: var(--tape-edge); stroke-width: 1; }
+.cam-lens { fill: #2c2c33; stroke: #8a8a95; stroke-width: 1.25; }
 
 /* An AprilTag is printed black on white, in either theme; on a dark tile
    it keeps a light edge. */
@@ -1328,14 +1350,9 @@ button:disabled {
 .tag-inner { fill: #ffffff; }
 [data-theme='dark'] .tag-edge { stroke: var(--tape-edge); stroke-width: 1.5; }
 
-.tag-label {
-  fill: var(--ink);
-  font: 600 9px var(--font-sans);
-}
-
 .spot-label {
   fill: var(--mute);
-  font: 9px var(--font-sans);
+  font: 11px var(--font-sans);
   text-anchor: middle;
   paint-order: stroke;
   stroke: var(--card);
