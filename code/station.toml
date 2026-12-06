@@ -159,7 +159,7 @@ name = "depth-pick"         # overhead depth + taught pick map
 kind = "classical"
 
 [models.place_good]         # no learned place model yet
-active = "ik"
+active = "place-bin"         # Sasank's place_bin; ik takes over
 
 [[models.place_good.candidates]]
 name = "ik"
@@ -170,7 +170,7 @@ name = "place-bin"          # AprilTag plate, place_bin.plan
 kind = "classical"
 
 [models.place_bad]
-active = "ik"
+active = "place-bin"
 
 [[models.place_bad.candidates]]
 name = "ik"

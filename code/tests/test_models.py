@@ -188,9 +188,11 @@ def test_station_toml_lists_the_tasks() -> None:
         assert config.active_models[task] in {s.name for s in specs}
     place = config.models[Task.PLACE_GOOD]
     assert [s.kind for s in place] == [Kind.IK, Kind.CLASSICAL]
-    # Nothing changes until an operator swaps: ACT picks, IK places.
+    # ACT picks, Sasank's place_bin places, IK takes over either step.
     assert config.active_models[Task.PICK] == "ACT"
-    for task in (Task.PLACE_GOOD, Task.PLACE_BAD, *FALLBACK_TASKS):
+    for task in (Task.PLACE_GOOD, Task.PLACE_BAD):
+        assert config.active_models[task] == "place-bin"
+    for task in FALLBACK_TASKS:
         assert config.active_models[task] == "ik"
 
 
