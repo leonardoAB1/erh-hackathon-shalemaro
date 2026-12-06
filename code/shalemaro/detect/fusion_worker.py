@@ -136,19 +136,25 @@ def serve(detector: Any, fin: BinaryIO, fout: BinaryIO) -> None:
         fout.flush()
 
 
-def build(factory: str | None, config: str, stream: str) -> Any:
+def build(
+    factory: str | None,
+    config: str,
+    stream: str,
+    backend: str | None = None,
+) -> Any:
     if factory:
         module, name = factory.split(":")
         return getattr(importlib.import_module(module), name)(config, stream)
     from shalemaro.detect.fusion import FusionDetector
 
-    return FusionDetector.from_config(Path(config), stream)
+    return FusionDetector.from_config(Path(config), stream, backend=backend)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--config", required=True)
     parser.add_argument("--stream", default=DEFAULT_STREAM)
+    parser.add_argument("--backend", help="openvino or torch")
     parser.add_argument(
         "--factory", help="module:function building the detector (tests)"
     )
@@ -157,7 +163,7 @@ def main(argv: list[str] | None = None) -> None:
     out = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     try:
-        detector = build(args.factory, args.config, args.stream)
+        detector = build(args.factory, args.config, args.stream, args.backend)
     except Exception as err:
         out.write(encode({"ok": False, "error": f"load: {err}"}))
         out.flush()
@@ -178,6 +184,7 @@ class FusionWorkerDetector:
         stream: str = DEFAULT_STREAM,
         factory: str | None = None,
         pythonpath: list[str] | None = None,
+        backend: str | None = None,
         start_timeout: float = START_TIMEOUT_S,
         infer_timeout: float = INFER_TIMEOUT_S,
     ) -> None:
@@ -185,6 +192,7 @@ class FusionWorkerDetector:
         self.config = str(Path(config).expanduser())
         self.stream = stream
         self.factory = factory
+        self.backend = backend
         self.pythonpath = [str(CODE_DIR), *(pythonpath or [])]
         self.start_timeout = start_timeout
         self.infer_timeout = infer_timeout
@@ -203,6 +211,8 @@ class FusionWorkerDetector:
         ]
         if self.factory:
             cmd += ["--factory", self.factory]
+        if self.backend:
+            cmd += ["--backend", self.backend]
         return cmd
 
     def start(self) -> None:

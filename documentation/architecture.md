@@ -83,7 +83,7 @@ it is swapped or released.
 | `place_good`, `place_bad` | `ik` | `place-bin` |
 | `pick_fallback` | `ik` | `depth-pick` |
 | `place_fallback` | `ik` | `place-bin` |
-| `anomaly` | PatchCore IR (GPU) | AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion (CPU worker) |
+| `anomaly` | fusion IR (GPU) | PatchCore IR (GPU), AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion-torch (CPU worker) |
 
 No learned place model exists yet, so place is classical. `depth-pick`
 (overhead depth and a taught pick map) and `place-bin` (AprilTag plate and
@@ -137,12 +137,15 @@ Two detectors are candidates of `[models.anomaly]`, swappable from the HMI:
   crop, z-score against `calib.json`; the brick gets the highest z over 5
   gated frames 0.1 s apart (exposure, box at the edge, too small, motion).
   An inspection with no judged frame scores the threshold, so it is unsure.
-  PyTorch on CPU, in a worker under `~/anomalib-env` (60 to 70 ms a frame,
-  0.56 to 0.74 s an inspection). Method, data and calibration:
+  The default (`fusion`): both models as OpenVINO IR, in the HMI's Python,
+  on the GPU (10.4 ms a frame), switchable to CPU or NPU. `fusion-torch`
+  keeps the PyTorch worker under `~/anomalib-env` (CPU, 60 to 70 ms a
+  frame). Method, data and calibration:
   [anomaly-detection.md](anomaly-detection.md)
 
-On labeled station recordings (good against defect): fusion AUROC 0.857
-over 5-frame inspections (3 % good / 37 % defect flagged at z 2.01), 0.835
+On labeled station recordings (good against defect): fusion AUROC 0.868
+on OpenVINO GPU FP16 over 5-frame inspections (2 % good / 31 % defect
+flagged at z 2.01), 0.857 on PyTorch (3 % / 37 %), 0.835
 on single frames; PatchCore with isolate 0.73 (7 % / 27 %), AnomalyDINO
 with isolate 0.70 (14 % / 43 %), both single frames.
 
@@ -161,12 +164,16 @@ runs after warmup.
 | AnomalyDINO red_short | GPU | FP16 | 1x3x252x252 | 3.9 |
 | AnomalyDINO red_short | NPU | FP16 | 1x3x252x252 | 47.9 |
 | AnomalyDINO red_short | CPU | FP16 | 1x3x252x252 | 74.0 |
-| YOLO + AnomalyDINO, inspection | CPU | FP32 | 640x480 -> 1x3x256x256 | 60 to 70 |
+| YOLO + AnomalyDINO IR, inspection | GPU | FP16 | 640x480 -> 1x3x640x640, 1x3x256x256 | 10.4 |
+| YOLO + AnomalyDINO IR, inspection | GPU | FP32 | 640x480 -> 1x3x640x640, 1x3x256x256 | 9.9 |
+| YOLO + AnomalyDINO IR, inspection | NPU | FP16 | 640x480 -> 1x3x640x640, 1x3x256x256 | 23.9 |
+| YOLO + AnomalyDINO IR, inspection | CPU | FP16 | 640x480 -> 1x3x640x640, 1x3x256x256 | 99.8 |
+| YOLO + AnomalyDINO, PyTorch worker | CPU | FP32 | 640x480 -> 1x3x640x640, 1x3x256x256 | 60 to 70 |
 
-The last row is Marina's pipeline per frame (YOLO on the frame, then the
-masked crop), PyTorch through the worker; one inspection takes 5 frames
-0.1 s apart, 0.56 to 0.74 s in all
-([anomaly-detection.md](anomaly-detection.md)).
+The last five rows are Marina's pipeline per frame (YOLO on the frame, then
+AnomalyDINO on the masked crop); one inspection takes 5 frames 0.1 s apart.
+GPU FP16 is the default: as fast as FP32 and half the weights
+([anomaly-detection.md](anomaly-detection.md), "OpenVINO").
 
 The detector runs on the GPU (`[models.anomaly]` in `code/station.toml`).
 The device stays switchable live from the HMI, so the NPU can be shown.
@@ -214,8 +221,8 @@ The type is used in three places:
 | Studio (`scripts/studio.sh`) | CPU | arm driver, cameras, joint-targets control |
 | HMI (`scripts/hmi.sh`, Studio's Python) | CPU | orchestrator, supervisor, perception, FK/IK, registry, web UI on :8000 |
 | ACT / SmolVLA | GPU (via Studio) | pick policy |
-| PatchCore / AnomalyDINO IR | GPU (NPU switchable) | anomaly detection |
-| Fusion worker (`~/anomalib-env`) | CPU | Marina's YOLO plus Anomalib |
+| Fusion IR (default), PatchCore / AnomalyDINO IR | GPU (CPU, NPU switchable) | anomaly detection |
+| Fusion worker (`~/anomalib-env`, `fusion-torch` only) | CPU | Marina's YOLO plus Anomalib in PyTorch |
 | Monitor, backup (pixi) | CPU | power, thermals, logs; HF backup |
 
 The CPU runs the logic and the GPU and NPU the models, built only when a

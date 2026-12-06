@@ -73,6 +73,7 @@ FUSION_OPTIONS = {
     "fusion_config": "config",
     "fusion_stream": "stream",
     "fusion_python": "python",
+    "fusion_backend": "backend",
 }
 
 

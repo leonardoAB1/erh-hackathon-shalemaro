@@ -199,12 +199,51 @@ Python through the worker in `~/anomalib-env`
 - Config: `code/models/anomaly_detection/fusion_inspector/configs/fusion.yaml`
   for both Marina's CLI and the cell; `calib.json` next to the weights
 - In the cell: the `fusion` candidate of `[models.anomaly]` in
-  `code/station.toml`, selectable from the HMI. It runs on CPU only, in a
-  worker process, because the HMI's Python (Studio's) has neither Anomalib
-  nor ultralytics
+  `code/station.toml`, the default, on OpenVINO in the HMI's Python (see
+  OpenVINO below). `fusion-torch` runs her PyTorch checkpoints instead, on
+  CPU in a worker under `~/anomalib-env`, because the HMI's Python
+  (Studio's) has neither Anomalib nor ultralytics. Both, and the per-brick
+  PatchCore and AnomalyDINO, are selectable from the HMI
 - Recalibrate after a lighting change: score good (and defect) inspections
   through the same pipeline and set `mean`, `std` and the threshold.
   Marina saw a model calibrated on offline crops flag every live brick
+
+### OpenVINO
+
+The inspection models, exported on the station from her checkpoints into
+`~/shalemaro-data/models/marina/openvino/{yolo,anomalydino}/inspection/
+<FP16|FP32>/` (synced to Hugging Face):
+
+- YOLO: ultralytics `format="openvino"`, input 1x3x640x640, output 1x5x8400
+  (box centre, size, brick score). `shalemaro/detect/fusion_ov.py`
+  letterboxes the frame as ultralytics does and runs NMS itself
+- AnomalyDINO: Anomalib's OpenVINO export with the post-processor removed,
+  so `pred_score` is the raw score `calib.json` is in (the default export
+  normalizes and clips it). Input 1x3x256x256; shrinking crops are resized
+  by area, like Anomalib's antialiased resize
+- `fusion.yaml`: the inspection stream's `backend: openvino`, `yolo_ir`,
+  `anomaly_ir`, `precision`. The gates, crop and calibration are unchanged
+
+Against PyTorch on the same frames: YOLO box IoU mean 0.967 (min 0.89), raw
+score difference mean 0.0064, max 0.038 (z 0.15 per 0.01).
+
+Per frame (YOLO, then AnomalyDINO), Studio's Python, OpenVINO 2026.5, Core
+Ultra X9 388H, 640x480 frames, mean after warmup, 6 December 2026:
+
+| Device | Precision | Per frame | First compile |
+|---|---|---|---|
+| GPU | FP16 | 10.4 ms (YOLO 7.1, DINO 3.3) | 1 to 2.5 s |
+| GPU | FP32 | 9.9 ms | 1 to 2.5 s |
+| NPU | FP16 | 23.9 ms | 6.5 s |
+| NPU | FP32 | 24 ms | 6.5 s |
+| CPU | FP16 | 99.8 ms | |
+| CPU | FP32 | 120 ms | |
+| CPU (PyTorch worker) | FP32 | 60 to 70 ms | 4 to 5 s |
+
+The default is GPU FP16. Over the 5-frame windows on GPU FP16: AUROC 0.868
+good against defect (0.857 on PyTorch); judged windows good 76 %, defect
+82 %; flagged at z 2.01: good 2 %, defect 31 %, good during picks 16 %. The
+threshold stays at 2.01.
 
 ## 7. Optional fusion of three cameras
 
