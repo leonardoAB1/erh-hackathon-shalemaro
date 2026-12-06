@@ -12,6 +12,7 @@
     <a href="#supervision">Challenges</a>
     <a href="#solution">Solution</a>
     <a href="#solution-components">Components</a>
+    <a href="#training">Training</a>
     <a href="#place">Placing</a>
     <a href="#motion">Motion</a>
     <a href="#runtime">Runtime</a>
@@ -128,6 +129,37 @@
         After placement, go Home and log the cycle. Auto repeats until
         the pick area is empty. Step runs one cycle.
       </p>
+    </section>
+
+    <section class="slide" id="training" aria-labelledby="training-title">
+      <h2 id="training-title">Data in Studio, training in the cloud</h2>
+      <div class="stats">
+        <div>
+          <p class="big">146</p>
+          <p><strong>demos recorded in Studio</strong></p>
+          <p class="note">88,337 frames, 3 cameras, 30 fps</p>
+        </div>
+        <div>
+          <p class="big">2.4 h</p>
+          <p><strong>SmolVLA on a cloud H100</strong></p>
+          <p class="note">15 epochs, 9,195 steps (Modal)</p>
+        </div>
+        <div>
+          <p class="big">9-13 h</p>
+          <p><strong>same run on the laptop GPU</strong></p>
+          <p class="note">3.5 to 5 s per step</p>
+        </div>
+      </div>
+      <ul class="facts facts-row">
+        <li><strong>Teleoperated demos:</strong> Physical AI Studio,
+          LeRobot format, backed up to Hugging Face</li>
+        <li><strong>SmolVLA and ACT on Modal:</strong> SmolVLA fine-tuned,
+          ACT from scratch</li>
+        <li><strong>Why not local:</strong> too slow, and training would
+          block the robot, recording and inference</li>
+        <li><strong>Back to the edge:</strong> models import into Studio,
+          exported to OpenVINO for the laptop</li>
+      </ul>
     </section>
 
     <section class="slide" id="place" aria-labelledby="place-title">
