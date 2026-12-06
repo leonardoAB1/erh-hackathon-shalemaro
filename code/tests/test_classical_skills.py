@@ -430,6 +430,21 @@ def test_place_bin_squeezes_drops_and_goes_up(
         assert arm.joints[name] == pytest.approx(value, abs=3.0)
 
 
+def test_place_bin_ends_at_the_rest_pose_with_closed_jaws(
+    units: DriverUnits,
+) -> None:
+    def rest_planner(*args):  # noqa: ANN002, ANN202
+        return [*new_planner(*args), ("roll", HOME), ("rest", HOME)]
+
+    arm = held_arm()
+    skill = place(units, arm, rest_planner)
+    skill.start(CycleContext(Step.PLACE, station=tray(StationRole.BAD_TRAY)))
+    labels: list[str] = []
+    assert drive(skill, labels).state is SkillState.DONE
+    assert labels[-4:] == ["up", "home", "roll", "rest"]
+    assert arm.targets[GRIPPER] == pytest.approx(GripperSettings().close)
+
+
 def test_place_bin_with_empty_jaws_fails_before_moving(
     units: DriverUnits,
 ) -> None:

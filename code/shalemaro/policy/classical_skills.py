@@ -80,6 +80,8 @@ the home height is out of reach straight up."""
 DROP = "drop"
 ABOVE = "above"
 UP = "up"
+REST = "rest"
+"""``place_bin``'s last waypoint: the pose the pick policy starts from."""
 BRICK_SEP = "_"
 """Brick names are ``<color>_<shape>``, as in ``red_short``."""
 OVERHEAD_SOURCE = "studio"
@@ -494,6 +496,8 @@ class PlaceBinSkill(_GripChecks, _WaypointSkill):
         for name, arm in path:
             targets = self.units.to_station(arm)
             check = self._still_held if grip is closed else None
+            if name == REST:  # the pick policy starts with the jaws closed
+                grip, check = closed, None
             waypoints.append(Waypoint({**targets, **grip}, name, 0.0, check))
             if name == ABOVE:
                 above = targets

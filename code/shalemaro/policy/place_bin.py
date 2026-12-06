@@ -3,16 +3,19 @@
 Finds the plate's AprilTag in the overhead camera, moves it into the
 robot base with the calibration, plans with damped least squares IK
 (``Kinematics``) and moves along minimum-jerk joint paths: lift, above
-the plate, down, open, up.
+the plate, down, open, up, above the pick area (home), then the VLA's
+rest pose (wrist turned first, then folded; gripper closed). The gripper
+squeezes first; if it closes on nothing, the arm only goes home.
 
 Run from ``code/`` with Studio's python, Studio's robot session closed::
 
     python -m shalemaro.policy.place_bin            # dry run: no arm
     python -m shalemaro.policy.place_bin --go       # moves the arm
     python -m shalemaro.policy.place_bin --rescan   # bins moved
+    python -m shalemaro.policy.place_bin --home --go  # only go home
 
-Plate positions are saved after the first scan and reused, so the tags
-may be covered later.
+Plate and pick area positions are saved after the first scan and reused,
+so the tags may be covered later.
 
 Ctrl+C stops the arm and releases torque (the arm drops: hold it).
 """
@@ -33,8 +36,8 @@ CALIB = Path(__file__).resolve().parents[1] / (
     "perception/calib/calib_20261206.json"
 )
 DB = Path.home() / "shalemaro-data/studio/data/physicalai.db"
-PLATES_FILE = Path.home() / "shalemaro-data/place_bin/plates.json"
-"""Plate positions from the last scan; the bins rarely move."""
+SPOTS_FILE = Path.home() / "shalemaro-data/place_bin/spots.json"
+"""Plate and pick area positions from the last scan; they rarely move."""
 OVERHEAD_SERIAL = "243622060230"
 WIDTH, HEIGHT, FPS = 640, 480, 30
 WARMUP_FRAMES = 30
@@ -42,8 +45,9 @@ TABLE_Z_M = 0.0
 """Table height in base: the arm stands on the table."""
 PLATE_Z_M = 0.01
 """Plate rim above the table."""
-GOOD_TAG, BAD_TAG = 1, 2
+TAGS = {1: "good", 2: "bad"}
 """tag36h11 ids: 1 on the green plate, 2 on the orange (station.toml)."""
+PICK = "pick"
 
 LIFT_M = 0.05
 """First move: straight up from where the brick is held."""
@@ -63,7 +67,18 @@ RATE_HZ = 30
 GRIPPER_OPEN = 50.0
 """Gripper is 0 (closed) to 100 (open)."""
 OPEN_SETTLE_S = 0.6
+GRIP_SQUEEZE = 0.0
+"""Gripper target to squeeze the brick: the jaws stop on it and push."""
+GRIP_SETTLE_S = 0.5
+EMPTY_BELOW = 2.5
+"""Gripper reading below this after squeezing: nothing is held."""
+HOME_ABOVE_M = 0.12
+"""Home: this high above the centre of the pick area (15 cm is out of
+reach with the jaws down)."""
 REST_SEED_DEG = np.array([0.0, -60.0, 60.0, 60.0, 0.0])
+# Rest pose the VLA's pick starts from, posed by hand on 6 Dec (Studio
+# degrees, 5 joints + gripper): demo-like start, wrist rolled clear of the arm.
+VLA_REST_DEG = np.array([-5.0, -101.1, 97.1, 66.7, -91.6, 1.5])
 """IK seed for a dry run, when the arm is not read."""
 
 
@@ -72,9 +87,12 @@ def verdict() -> bool:
     return True
 
 
-def plate_positions(calib: dict) -> dict[int, np.ndarray]:
-    """Tag centre of each plate seen by the overhead camera, in base (m)."""
+def scan(calib: dict) -> dict[str, np.ndarray]:
+    """Plates (tag centres) and pick area centre seen by the overhead
+    camera, in base (m)."""
     import pyrealsense2 as rs
+
+    from shalemaro.perception.pick_area import find_frame
 
     pipe, cfg = rs.pipeline(), rs.config()
     cfg.enable_device(OVERHEAD_SERIAL)
@@ -92,38 +110,45 @@ def plate_positions(calib: dict) -> dict[int, np.ndarray]:
     detector = cv2.aruco.ArucoDetector(
         cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     )
-    corners, ids, _ = detector.detectMarkers(img)
-    # Ray through the tag centre onto the table: needs no tag size.
     cam = T_base_cam[:3, 3]
+
+    def on_table(px: np.ndarray) -> np.ndarray:
+        # Ray through the pixel onto the table: needs no tag size.
+        x, y = cv2.undistortPoints(px.reshape(1, 1, 2), K, dist).ravel()
+        ray = T_base_cam[:3, :3] @ np.array([x, y, 1.0])
+        return cam + ray * (TABLE_Z_M - cam[2]) / ray[2]
+
+    corners, ids, _ = detector.detectMarkers(img)
     out = {}
     for c, i in zip(corners, [] if ids is None else ids.ravel(), strict=True):
-        centre = c.reshape(1, 4, 2).mean(1, keepdims=True)
-        x, y = cv2.undistortPoints(centre, K, dist).ravel()
-        ray = T_base_cam[:3, :3] @ np.array([x, y, 1.0])
-        p = cam + ray * (TABLE_Z_M - cam[2]) / ray[2]
-        out[int(i)] = p + [0, 0, PLATE_Z_M]
+        if int(i) in TAGS:
+            centre = c.reshape(4, 2).mean(0)
+            out[TAGS[int(i)]] = on_table(centre) + [0, 0, PLATE_Z_M]
+    frame = find_frame(img)
+    if frame is not None:
+        out[PICK] = on_table(np.asarray(frame[0]).reshape(-1, 2).mean(0))
     return out
 
 
-def load_plates(rescan: bool) -> dict[int, np.ndarray]:
-    """Saved plate positions; scan (and save) if asked or none saved."""
+def load_spots(rescan: bool) -> dict[str, np.ndarray]:
+    """Saved positions; scan (and save) if asked or none saved."""
     saved = {}
-    if PLATES_FILE.exists():
-        data = json.loads(PLATES_FILE.read_text())
-        saved = {int(k): np.array(v) for k, v in data.items()}
+    if SPOTS_FILE.exists():
+        data = json.loads(SPOTS_FILE.read_text())
+        saved = {k: np.array(v) for k, v in data.items()}
     if saved and not rescan:
-        plates = saved
-        print("plates from", PLATES_FILE)
+        spots = saved
+        print("spots from", SPOTS_FILE)
     else:
-        # A tag hidden during the rescan keeps its saved position.
-        plates = {**saved, **plate_positions(json.loads(CALIB.read_text()))}
-        if plates:
-            PLATES_FILE.parent.mkdir(parents=True, exist_ok=True)
-            data = {k: v.round(4).tolist() for k, v in plates.items()}
-            PLATES_FILE.write_text(json.dumps(data, indent=1), newline="\n")
-        print("plates scanned and saved")
-    print("plates in base (m):", {k: np.round(v, 3) for k, v in plates.items()})
-    return plates
+        # Anything hidden during the rescan keeps its saved position.
+        spots = {**saved, **scan(json.loads(CALIB.read_text()))}
+        if spots:
+            SPOTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            data = {k: v.round(4).tolist() for k, v in spots.items()}
+            SPOTS_FILE.write_text(json.dumps(data, indent=1), newline="\n")
+        print("spots scanned and saved")
+    print("spots in base (m):", {k: np.round(v, 3) for k, v in spots.items()})
+    return spots
 
 
 def min_jerk(q0: np.ndarray, q1: np.ndarray):
@@ -135,42 +160,52 @@ def min_jerk(q0: np.ndarray, q1: np.ndarray):
         yield q0 + (q1 - q0) * (10 * s**3 - 15 * s**4 + 6 * s**5)
 
 
-def plan(kin: Kinematics, q_deg: np.ndarray, plate: np.ndarray):
-    """Arm waypoints (5 joints, degrees): lift, above, drop.
+def _check(name: str, sol) -> np.ndarray:
+    if sol is None:
+        raise RuntimeError(f"IK: {name} unreachable")
+    return sol.q
 
-    Lift and drop only change the height and keep the gripper's
-    orientation, so the wrist does not spin on the way up or down.
-    """
 
-    def check(name, sol):
-        if sol is None:
-            raise RuntimeError(f"IK: {name} unreachable")
-        return sol.q
+def shifted(kin: Kinematics, q: np.ndarray, dz: float) -> np.ndarray:
+    """Same gripper orientation, ``dz`` higher: the wrist does not spin."""
+    pose = kin.fk(q)
+    pose[2, 3] += dz
+    return _check("up/down", kin.solve(pose, seed=q))
 
-    def shifted(q, dz):
-        pose = kin.fk(q)
-        pose[2, 3] += dz
-        return check("lift/drop", kin.solve(pose, seed=q))
 
-    q0 = np.radians(q_deg[:5])
-    lift = shifted(q0, LIFT_M)
-    # Any jaw angle drops fine: keep the one closest to the lift joints.
+def above(kin: Kinematics, pos: np.ndarray, seed: np.ndarray) -> np.ndarray:
+    """Jaws down over ``pos``; of the jaw angles that work, the one
+    closest to ``seed`` (any angle drops or hovers fine)."""
     sols = [
-        kin.solve_top_down(
-            plate + [0, 0, ABOVE_M], yaw, seed=lift, max_tilt=MAX_TILT_RAD
-        )
+        kin.solve_top_down(pos, yaw, seed=seed, max_tilt=MAX_TILT_RAD)
         for yaw in np.linspace(0, math.pi, YAW_TRIES, endpoint=False)
     ]
     sols = [s for s in sols if s is not None]
-    above = check(
-        "above",
-        min(sols, key=lambda s: np.max(np.abs(s.q - lift)), default=None),
-    )
-    drop = shifted(above, DROP_M - ABOVE_M)
-    return [
-        (n, np.degrees(q))
-        for n, q in (("lift", lift), ("above", above), ("drop", drop))
-    ]
+    best = min(sols, key=lambda s: np.max(np.abs(s.q - seed)), default=None)
+    return _check(f"above {np.round(pos, 3)}", best)
+
+
+def plan(
+    kin: Kinematics,
+    q_deg: np.ndarray,
+    spots: dict[str, np.ndarray],
+    bin_name: str | None,
+) -> list[tuple[str, np.ndarray]]:
+    """Arm waypoints (5 joints, degrees). ``bin_name`` None: home only."""
+    q = np.radians(q_deg[:5])
+    out = []
+    if bin_name is not None:
+        lift = shifted(kin, q, LIFT_M)
+        over = above(kin, spots[bin_name] + [0, 0, ABOVE_M], lift)
+        drop = shifted(kin, over, DROP_M - ABOVE_M)
+        out = [("lift", lift), ("above", over), ("drop", drop), ("up", over)]
+        q = over
+    home = above(kin, spots[PICK] + [0, 0, HOME_ABOVE_M], q)
+    out.append(("home", home))
+    roll = home.copy()
+    roll[4] = np.radians(VLA_REST_DEG[4])  # turn the wrist first, then fold
+    out += [("roll", roll), ("rest", np.radians(VLA_REST_DEG[:5]))]
+    return [(n, np.degrees(w)) for n, w in out]
 
 
 def connect():
@@ -194,8 +229,8 @@ def connect():
 
 
 def run(robot, waypoints: list[tuple[str, np.ndarray]]) -> None:
+    """Move through the waypoints; squeeze before, open at ``drop``."""
     q = np.asarray(robot.get_observation().joint_positions, float)
-    grip = q[5]
 
     def go(target: np.ndarray) -> None:
         nonlocal q
@@ -204,14 +239,26 @@ def run(robot, waypoints: list[tuple[str, np.ndarray]]) -> None:
             time.sleep(1 / RATE_HZ)
         q = target
 
+    def gripper() -> float:
+        return float(robot.get_observation().joint_positions[5])
+
+    names = [n for n, _ in waypoints]
+    if "drop" in names:
+        print("-> squeeze")
+        go(np.append(q[:5], GRIP_SQUEEZE))
+        time.sleep(GRIP_SETTLE_S)
+        held = gripper()
+        print(f"   gripper at {held:.1f}")
+        if held < EMPTY_BELOW:
+            print("   nothing held: going home only")
+            waypoints = waypoints[-3:]  # home, roll, rest
     for name, arm in waypoints:
         print("->", name)
-        go(np.append(arm, grip))
-    print("-> open")
-    go(np.append(q[:5], GRIPPER_OPEN))
-    time.sleep(OPEN_SETTLE_S)
-    print("-> up")
-    go(np.append(waypoints[1][1], GRIPPER_OPEN))
+        go(np.append(arm, VLA_REST_DEG[5] if name == "rest" else q[5]))
+        if name == "drop":
+            print("-> open")
+            go(np.append(arm, GRIPPER_OPEN))
+            time.sleep(OPEN_SETTLE_S)
 
 
 def main() -> int:
@@ -221,13 +268,19 @@ def main() -> int:
     ap.add_argument(
         "--rescan", action="store_true", help="bins moved: find them again"
     )
+    ap.add_argument("--home", action="store_true", help="only go home")
     args = ap.parse_args()
 
-    good = verdict() if args.bin is None else args.bin == "good"
-    tag = GOOD_TAG if good else BAD_TAG
-    plates = load_plates(args.rescan)
-    if tag not in plates:
-        print(f"tag {tag} not known: run with --rescan, tag in view")
+    if args.home:
+        bin_name = None
+    elif args.bin:
+        bin_name = args.bin
+    else:
+        bin_name = "good" if verdict() else "bad"
+    spots = load_spots(args.rescan)
+    missing = {bin_name, PICK} - set(spots) - {None}
+    if missing:
+        print(f"{missing} not known: run with --rescan, all in view")
         return 1
     kin = Kinematics()
     robot = connect() if args.go else None
@@ -237,7 +290,7 @@ def main() -> int:
             if robot
             else np.append(REST_SEED_DEG, 0)
         )
-        waypoints = plan(kin, q, plates[tag])
+        waypoints = plan(kin, q, spots, bin_name)
         for name, w in waypoints:
             print(f"{name:6s}", np.round(w, 1))
         if robot:
