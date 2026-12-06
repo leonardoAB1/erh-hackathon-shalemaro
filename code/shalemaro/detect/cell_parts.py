@@ -18,7 +18,9 @@ survey and grasp parts.
     min_confidence = 0.5
     isolate = false  # grey background and reframing like the dataset crops
     backend = "openvino"  # or "fusion": Marina's YOLO + Anomalib checkpoint
-    fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
+    # relative to code/
+    fusion_config = "models/anomaly_detection/fusion_inspector/configs/\
+fusion.yaml"
     fusion_stream = "inspection"
     fusion_python = "~/anomalib-env/bin/python"  # run it in a worker
 """

@@ -64,6 +64,55 @@ def square_crop(img, box, pad=0.10, size=256):
     return cv2.resize(crop, (size, size), interpolation=interp)
 
 
+def masked_crop(img, box, pad=0.05, size=None):
+    """Square around the box, everything outside the box black, native size.
+
+    Same crop as anomalib/crop.py::masked_crop, which built the training crops of
+    the released checkpoints. `size` is ignored: the model's pre-processor resizes.
+    """
+    x1, y1, x2, y2 = (float(v) for v in box)
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    half = max(x2 - x1, y2 - y1) * (1 + 2 * pad) / 2
+    left, top = int(round(cx - half)), int(round(cy - half))
+    right, bottom = int(round(cx + half)), int(round(cy + half))
+    H, W = img.shape[:2]
+    canvas = cv2.copyMakeBorder(img, max(0, -top), max(0, bottom - H), max(0, -left), max(0, right - W),
+                                cv2.BORDER_CONSTANT, value=(0, 0, 0))
+    ox, oy = left + max(0, -left), top + max(0, -top)
+    crop = canvas[oy:oy + (bottom - top), ox:ox + (right - left)].copy()
+    ch, cw = crop.shape[:2]
+    mask = np.zeros((ch, cw), dtype=np.uint8)
+    xa, ya = max(0, int(round(x1 - left))), max(0, int(round(y1 - top)))
+    xb, yb = min(cw, int(round(x2 - left))), min(ch, int(round(y2 - top)))
+    if xb > xa and yb > ya:
+        mask[ya:yb, xa:xb] = 255
+    crop[mask == 0] = 0
+    return crop
+
+
+CROPS = {"masked": masked_crop, "square": square_crop}
+CROP_PAD = {"masked": 0.05, "square": 0.10}
+
+
+def resolve_paths(cfg: dict, base: Path) -> dict:
+    """Expand ~ and make relative paths relative to the config file's folder."""
+    def fix(p):
+        if p is None:
+            return None
+        q = Path(str(p)).expanduser()
+        return str(q if q.is_absolute() else base / q)
+    for key in ("calibration", "output"):
+        if key in cfg:
+            cfg[key] = fix(cfg[key])
+    for sc in cfg.get("streams", {}).values():
+        sc["yolo"] = fix(sc.get("yolo"))
+        if sc.get("anomaly"):
+            sc["anomaly"]["ckpt"] = fix(sc["anomaly"]["ckpt"])
+        if isinstance(sc.get("source"), str) and not sc["source"].startswith("realsense"):
+            sc["source"] = fix(sc["source"])
+    return cfg
+
+
 # ---------------------------------------------------------------- stream reading
 class StreamReader(threading.Thread):
     """Keeps the newest frame of one source. Video files play at their own frame rate (like a live camera)."""
@@ -212,7 +261,8 @@ class Stream:
         if motion > g.get("max_motion", 0.5):
             rec["status"] = "moving"                  # present, but not scored (blur)
             return rec
-        crop = square_crop(frame, (x0, y0, x1, y1), self.cfg.get("crop", {}).get("pad", 0.10),
+        mode = self.cfg.get("crop", {}).get("mode", "masked")   # masked = how the checkpoints were trained
+        crop = CROPS[mode](frame, (x0, y0, x1, y1), self.cfg.get("crop", {}).get("pad", CROP_PAD[mode]),
                            self.cfg.get("crop", {}).get("size", 256))
         sh = sharpness(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY))
         rec["sharpness"] = round(sh, 5)
@@ -378,7 +428,7 @@ def main():
     ap.add_argument("--defect", help="calibrate: folder of defect crops (validation), optional")
     ap.add_argument("--seconds", type=float, default=None, help="run: stop after N seconds")
     a = ap.parse_args()
-    cfg = yaml.safe_load(Path(a.config).read_text())
+    cfg = resolve_paths(yaml.safe_load(Path(a.config).read_text()), Path(a.config).resolve().parent)
     if a.command == "calibrate":
         if not (a.stream and a.good):
             sys.exit("calibrate needs --stream and --good")

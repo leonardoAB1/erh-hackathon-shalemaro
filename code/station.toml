@@ -226,7 +226,7 @@ precision = "FP16"
 name = "fusion"             # YOLO + AnomalyDINO, PyTorch on CPU only
 kind = "fusion"
 device = "CPU"
-config = "~/shalemaro-data/models/marina/fusion.yaml"
+config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 stream = "inspection"
 python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks them
 
@@ -336,5 +336,5 @@ min_confidence = 0.5
 isolate = true      # grey background and reframing like the dataset crops;
                     # off, good bricks score as bad (94% on station frames)
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
-# fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
+# fusion_config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 # fusion_stream = "inspection"
