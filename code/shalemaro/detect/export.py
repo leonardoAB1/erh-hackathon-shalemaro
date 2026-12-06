@@ -231,9 +231,13 @@ def plan(
     model: str,
     bricks: list[str] | None,
     precisions: list[str],
+    version: str | None = None,
 ) -> list[tuple[str, str, Path, Path]]:
-    """(brick, precision, checkpoint, IR folder) for every export to do."""
-    found = find_checkpoints(runs_dir, camera, model)
+    """(brick, precision, checkpoint, IR folder) for every export to do.
+
+    Without a version, each brick's latest run (see ``find_checkpoints``).
+    """
+    found = find_checkpoints(runs_dir, camera, model, version)
     wanted = bricks or sorted(found)
     missing = [b for b in wanted if b not in found]
     if missing:
@@ -270,6 +274,10 @@ def main(argv: list[str] | None = None) -> None:
         help="lego-t1-dataset folder: makes INT8 a full PTQ on train/good",
     )
     parser.add_argument(
+        "--version",
+        help="run folder, e.g. v0 (default: latest, else v0)",
+    )
+    parser.add_argument(
         "--skip-existing", action="store_true", help="keep IR already there"
     )
     args = parser.parse_args(argv)
@@ -280,6 +288,7 @@ def main(argv: list[str] | None = None) -> None:
         args.model,
         args.bricks,
         args.precisions,
+        args.version,
     )
     for brick, precision, checkpoint, folder in jobs:
         if args.skip_existing and (folder / XML_FILE).is_file():

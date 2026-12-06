@@ -90,6 +90,23 @@ def test_find_checkpoints_and_plan(tmp_path: Path) -> None:
         export.plan(runs, tmp_path, "inspect", "patchcore", ["pink"], ["FP32"])
 
 
+def test_find_checkpoints_prefers_latest_run(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    old = layout.checkpoint_path(runs, "inspect", "anomalydino", "red_long")
+    new = layout.checkpoint_path(
+        runs, "inspect", "anomalydino", "red_long", layout.LATEST_RUN
+    )
+    only_v0 = layout.checkpoint_path(
+        runs, "inspect", "anomalydino", "pink_long"
+    )
+    for path in (old, new, only_v0):
+        touch(path)
+    found = layout.find_checkpoints(runs, "inspect", "anomalydino")
+    assert found == {"red_long": new, "pink_long": only_v0}
+    pinned = layout.find_checkpoints(runs, "inspect", "anomalydino", "v0")
+    assert pinned["red_long"] == old
+
+
 def test_exported_bricks(tmp_path: Path) -> None:
     for brick, precision in (("red_long", "FP16"), ("pink_long", "FP32")):
         folder = layout.ir_dir(
