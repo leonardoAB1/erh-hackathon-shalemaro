@@ -32,6 +32,7 @@ fingerprint (``project_cameras`` table). It can change when the camera is
 plugged into another port."""
 REALSENSE_SERVICE = "physicalai/camera/RealSenseCamera/{serial}/frame"
 UVC_SERVICE = "physicalai/camera/UVCCamera/{index}/frame"
+REALSENSE_PREFIX = REALSENSE_SERVICE.split("{", 1)[0]
 
 STUDIO_SERVICES: dict[str, str] = {
     OVERHEAD: REALSENSE_SERVICE.format(serial=OVERHEAD_SERIAL),
@@ -302,11 +303,43 @@ def fake_cameras(videos: Path | None = None) -> dict[str, CameraSource]:
     return cameras
 
 
+SERIAL_KEY = "serial"
+
+
+def camera_serial(section: dict | None, name: str, default: str) -> str:
+    """A RealSense serial from ``[cameras.<name>] serial`` in station.toml,
+    else ``default``."""
+    table = (section or {}).get(name)
+    if isinstance(table, dict) and SERIAL_KEY in table:
+        return str(table[SERIAL_KEY])
+    return default
+
+
+def studio_services(section: dict | None) -> dict[str, str]:
+    """Camera name to Studio service, from the ``[cameras]`` table.
+
+    A string value names the service (``gripper = "..."``). A table
+    (``[cameras.overhead]``) holds that camera's ``serial`` and
+    intrinsics; a serial on a RealSense camera names its service.
+    """
+    services = dict(STUDIO_SERVICES)
+    for name, value in (section or {}).items():
+        if isinstance(value, str):
+            services[name] = value
+        elif (
+            isinstance(value, dict)
+            and SERIAL_KEY in value
+            and services.get(name, "").startswith(REALSENSE_PREFIX)
+        ):
+            services[name] = REALSENSE_SERVICE.format(serial=value[SERIAL_KEY])
+    return services
+
+
 def studio_cameras(
     services: dict[str, str] | None = None,
 ) -> dict[str, CameraSource]:
-    """Starts a reader per camera. ``services`` overrides the defaults,
-    for example from ``[cameras]`` in ``station.toml``."""
+    """Starts a reader per camera. ``services`` overrides the defaults;
+    from station.toml, pass ``studio_services(raw["cameras"])``."""
     chosen = {**STUDIO_SERVICES, **(services or {})}
     return {
         name: StudioCamera(name, service).start()

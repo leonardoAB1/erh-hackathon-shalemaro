@@ -7,6 +7,13 @@ it fails, starts the next one. Every switch is reported with its reason.
 
 After ``fallback_after`` learned failures of a step in one run, the step
 goes straight to its fallback until ``reset_learning`` is called.
+
+The fallback can take over at any moment: a monitor (stall, joint limit,
+pose error) or the operator (``take_over``) cancels the learned skill and
+the fallback starts in the same tick. It gets a handover in
+``CycleContext.extras``: the learned skill's last status and progress,
+and whether the jaws hold the block, so it can finish from where the arm
+is.
 """
 
 from collections.abc import Callable
@@ -14,7 +21,15 @@ from dataclasses import dataclass, field
 
 from shalemaro.contracts import FailReason, Strategy, StrategyMode
 from shalemaro.fsm import Step
-from shalemaro.skills import CycleContext, Skill, SkillState, SkillStatus
+from shalemaro.skills import (
+    GRASPED,
+    HANDOVER,
+    CycleContext,
+    Handover,
+    Skill,
+    SkillState,
+    SkillStatus,
+)
 
 DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_FALLBACK_AFTER = 3
@@ -68,6 +83,8 @@ class Supervisor:
     modes: dict[Step, StrategyMode] = field(default_factory=dict)
     on_attempt: Callable[[Attempt, Skill | None], None] | None = None
     """Called when an attempt ends, with the skill that runs next."""
+    grasp_probe: Callable[[], bool | None] | None = None
+    """Whether the jaws hold a block now, for the handover."""
     learned_failures: dict[Step, int] = field(default_factory=dict)
     _queue: list[Skill] = field(default_factory=list)
     _current: Skill | None = None
@@ -82,6 +99,31 @@ class Supervisor:
     @property
     def busy(self) -> bool:
         return self._current is not None
+
+    @property
+    def can_take_over(self) -> bool:
+        """A learned skill drives the step and a fallback is queued."""
+        return (
+            self._current is not None
+            and self._current.strategy is Strategy.LEARNED
+            and bool(self._queue)
+        )
+
+    def take_over(
+        self, now: float, reason: FailReason = FailReason.TAKE_OVER
+    ) -> bool:
+        """Cancel the learned skill and start the fallback now."""
+        if not self.can_take_over or self._current is None:
+            return False
+        skill = self._current
+        skill.cancel()
+        self._end_attempt(
+            skill,
+            SkillStatus(SkillState.FAILED, reason),
+            now - self._started,
+            now,
+        )
+        return True
 
     def mode(self, step: Step) -> StrategyMode:
         return self.modes.get(step, StrategyMode.AUTO)
@@ -130,6 +172,14 @@ class Supervisor:
                 return None
             skill.cancel()
             status = SkillStatus(SkillState.FAILED, reason)
+        return self._end_attempt(skill, status, elapsed, now)
+
+    def _end_attempt(
+        self, skill: Skill, status: SkillStatus, elapsed: float, now: float
+    ) -> Outcome | None:
+        ctx = self._ctx
+        if ctx is None:
+            return None
         attempt = Attempt(
             ctx.step, skill.name, skill.strategy, skill.device, status, elapsed
         )
@@ -140,11 +190,27 @@ class Supervisor:
         if skill.strategy is Strategy.LEARNED:
             step = ctx.step
             self.learned_failures[step] = self.learned_failures.get(step, 0) + 1
+        if self._queue:
+            self._handover(ctx, skill, status)
         self._next(now)
         self._report(attempt, self._current)
         if self._current is None:
             return self._finish(ok=False)
         return None
+
+    def _handover(
+        self, ctx: CycleContext, skill: Skill, status: SkillStatus
+    ) -> None:
+        grasped = None
+        if self.grasp_probe is not None:
+            try:
+                grasped = self.grasp_probe()
+            except Exception:  # noqa: BLE001 - unknown, the fallback checks
+                grasped = None
+        progress = str(getattr(skill, "phase", "") or "")
+        ctx.extras[HANDOVER] = Handover(skill.name, status, progress, grasped)
+        if grasped is not None:
+            ctx.extras[GRASPED] = grasped
 
     def _watch(
         self, ctx: CycleContext, skill: Skill, elapsed: float

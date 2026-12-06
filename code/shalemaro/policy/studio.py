@@ -396,9 +396,15 @@ class StudioSession:
 
     def connect(self, project_id: str, hz: float = DEFAULT_HZ) -> None:
         """Open the session. Returns at once; ``connected`` turns true with
-        Studio's first ``state`` message."""
+        Studio's first ``state`` message. Also reopens a closed session:
+        what the old one reported is dropped."""
         self.project_id = project_id
         self.closed_reason = None
+        self.state = None
+        self.statuses = {}
+        self.observation = None
+        self._commanded = None
+        self._holding = None
         self._transport = self._transport_factory()
         self._transport.open(
             self.url(project_id, hz), self._on_message, self._on_close

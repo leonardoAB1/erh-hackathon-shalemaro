@@ -4,11 +4,14 @@ from shalemaro.config import load
 from shalemaro.contracts import FailReason, Strategy
 from shalemaro.fsm import RunState, Step
 from shalemaro.orchestrator import Orchestrator, Survey
+from shalemaro.policy.fake_arm import FakeArm
+from shalemaro.policy.joints import GripperSettings
 from shalemaro.skills import DONE, FakeSkill
 from shalemaro.station import (
     StationCell,
     StudioSettings,
     UnavailableSkill,
+    grasp_probe,
     paste_crop,
 )
 
@@ -17,9 +20,12 @@ GRIPPER_EMPTY = 3.0
 
 class FakeSession:
     def __init__(self, gripper: float) -> None:
-        self.joints = {"gripper.pos": gripper}
+        self.gripper = gripper
         self.closed = 0
         self.connected = True
+
+    def joints(self) -> dict[str, float]:
+        return {"gripper.pos": self.gripper}
 
     def close(self) -> None:
         self.closed += 1
@@ -169,3 +175,47 @@ def test_station_factories_build_each_kind(monkeypatch, tmp_path) -> None:  # no
     )
     assert (detector.model, detector.camera) == ("patchcore", "gripper")
     assert detector.device == "GPU"
+
+
+def test_brick_without_a_model_is_unsure_not_a_fault() -> None:
+    from shalemaro.detect.anomalib_ov import ModelNotFoundError
+
+    class Inspector:
+        def inspect(self, brick: str | None) -> None:
+            raise ModelNotFoundError(f"no model for {brick}")
+
+    station = cell(20.0)
+    station.inspector = Inspector()
+    result = station.inspect("purple_long")
+    assert result.brick == "purple_long"
+    assert result.margin() == 0.0
+    assert not result.model
+
+
+def test_station_toml_names_a_default_brick() -> None:
+    from shalemaro.detect.cell_parts import InspectSettings
+
+    assert InspectSettings.from_config(load().raw).default_brick
+
+
+def test_reset_reconnects_only_a_closed_session() -> None:
+    calls: list[str] = []
+    station = cell(20.0)
+    station.reconnect = lambda: calls.append("reconnect")
+    station.reset()
+    assert calls == []
+    station.emergency_stop()
+    station.session.connected = False
+    station.reset()
+    assert calls == ["reconnect"]
+
+
+def test_grasp_probe_reads_the_jaws() -> None:
+    arm = FakeArm()
+    probe = grasp_probe(arm, GripperSettings(open=40.0, empty=3.0))
+    arm.joints["gripper.pos"] = 15.0
+    assert probe() is True
+    arm.joints["gripper.pos"] = 1.0
+    assert probe() is False
+    arm.joints["gripper.pos"] = 40.0
+    assert probe() is False

@@ -248,14 +248,17 @@ sign = 1
 trim_rad = 0.0
 
 # Gripper commands in robot units (0 closed, 100 open). empty: a grasp
-# that closes below it holds nothing. Check on the station.
+# that closes below it holds nothing. held_max: a reading between empty
+# and it counts as a block in the jaws when IK takes over. Check on the
+# station.
 [arm.gripper]
 open = 40.0
 close = 0.0
 empty = 3.0
+held_max = 30.0
 
 # Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
-# the station (python -m shalemaro.policy.teach --name home) and the
+# the station (scripts/teach.sh --name home) and the
 # placeholder line removed; the skills refuse a placeholder pose.
 [poses.home]
 placeholder = true
@@ -280,7 +283,8 @@ gripper = 0.0
 device = "NPU"      # CPU | GPU | NPU, switchable live from the HMI
 precision = "FP16"  # FP32 | FP16 | INT8; falls back to another if missing
 model = "patchcore" # patchcore | anomalydino
-# default_brick = "red_short"   # model for an unknown brick; unset = fault
+default_brick = "red_short"   # model for an unknown brick; with no model
+                              # at all the block is unsure (operator)
 min_confidence = 0.5
 isolate = false     # grey background and reframing like the dataset crops
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino

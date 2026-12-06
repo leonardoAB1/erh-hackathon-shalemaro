@@ -7,7 +7,10 @@ moves the follower towards them by at most ``max_step`` per tick, so a far
 target is reached at a bounded speed rather than in a jump.
 """
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from shalemaro.policy.arm import JOINTS
 from shalemaro.policy.studio import (
@@ -19,6 +22,9 @@ from shalemaro.policy.studio import (
 )
 
 TARGETS = "targets"
+JOINTS_TIMEOUT_S = 10.0
+"""How long ``make_commander`` waits for Studio's first joint reading."""
+POLL_S = 0.05
 
 
 @dataclass
@@ -70,3 +76,48 @@ class StudioArm:
     def release_torque(self) -> None:
         self._switching, self._stopped = None, True
         self.last = self.session.release_torque()
+
+    def close(self) -> None:
+        """End the session: the follower keeps torque on and holds."""
+        self.session.close()
+
+
+def wait_for_joints(
+    arm: StudioArm,
+    timeout_s: float = JOINTS_TIMEOUT_S,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, float]:
+    """The first joint reading, once Studio streams one."""
+    deadline = clock() + timeout_s
+    while True:
+        joints = arm.read_joints()
+        if joints is not None:
+            return joints
+        if clock() >= deadline:
+            raise TimeoutError(
+                f"no joint reading from Studio in {timeout_s:g} s"
+            )
+        sleep(POLL_S)
+
+
+def make_commander(config_path: Path | None = None) -> StudioArm:
+    """A ``StudioArm`` on its own Studio session, for ``policy.teach``.
+
+    It loads the ``[studio]`` environment from station.toml and sends no
+    command: the follower holds where it is. Only while no other session
+    (the HMI, a Studio page on the robot) holds the robot. ``close()`` it
+    when done.
+    """
+    from shalemaro.config import DEFAULT_CONFIG, load
+    from shalemaro.station import StudioSettings, connect_studio
+
+    config = load(config_path or DEFAULT_CONFIG)
+    session, _project = connect_studio(StudioSettings.from_config(config.raw))
+    arm = StudioArm(session)
+    try:
+        wait_for_joints(arm)
+    except TimeoutError:
+        arm.close()
+        raise
+    return arm
