@@ -1074,6 +1074,11 @@ class Orchestrator:
             ok, why = self._change_model(
                 task, lambda r, t=task, p=pick: r.swap(t, p)
             )
+            if ok:
+                # A new model starts with a clean slate: the old one's
+                # failures must not skip it (``fallback_after``).
+                step = Step.PICK if task is Task.PICK else Step.PLACE
+                self.supervisor.learned_failures.pop(step, None)
             old = self.scoreboard.score(task.value, active).summary()
             new = self.scoreboard.score(task.value, pick)
             record = new.summary() if new.tries else "not tried yet"
