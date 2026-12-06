@@ -1,0 +1,4 @@
+# Training outputs and weights stay out of git (see README)
+results/
+weights/
+data/
