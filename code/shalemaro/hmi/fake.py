@@ -284,17 +284,39 @@ def _ik(task: Task) -> ModelSpec:
     return ModelSpec(task, "ik", Kind.IK, "CPU")
 
 
+def _classical(name: str, task: Task) -> ModelSpec:
+    return ModelSpec(task, name, Kind.CLASSICAL, "CPU")
+
+
+DEPTH_PICK = "depth-pick"
+PLACE_BIN = "place-bin"
+
+
 FAKE_CANDIDATES: dict[Task, list[ModelSpec]] = {
     Task.PICK: [
         _studio("act_pick", Task.PICK),
         _studio("smolvla_pick", Task.PICK, "NPU"),
         _ik(Task.PICK),
+        _classical(DEPTH_PICK, Task.PICK),
     ],
     Task.PLACE_GOOD: [
         _studio("act_sort", Task.PLACE_GOOD),
         _ik(Task.PLACE_GOOD),
+        _classical(PLACE_BIN, Task.PLACE_GOOD),
     ],
-    Task.PLACE_BAD: [_studio("act_sort", Task.PLACE_BAD), _ik(Task.PLACE_BAD)],
+    Task.PLACE_BAD: [
+        _studio("act_sort", Task.PLACE_BAD),
+        _ik(Task.PLACE_BAD),
+        _classical(PLACE_BIN, Task.PLACE_BAD),
+    ],
+    Task.PICK_FALLBACK: [
+        _ik(Task.PICK_FALLBACK),
+        _classical(DEPTH_PICK, Task.PICK_FALLBACK),
+    ],
+    Task.PLACE_FALLBACK: [
+        _ik(Task.PLACE_FALLBACK),
+        _classical(PLACE_BIN, Task.PLACE_FALLBACK),
+    ],
     Task.ANOMALY: [
         ModelSpec(Task.ANOMALY, "patchcore", Kind.OPENVINO, "NPU"),
         ModelSpec(Task.ANOMALY, "anomalydino", Kind.OPENVINO, "GPU"),
@@ -329,10 +351,20 @@ def fake_registry(rng: random.Random) -> Registry:
     def detector(spec: ModelSpec) -> FakeDetector:
         return FakeDetector(spec.name, spec.device, spec.kind is Kind.FUSION)
 
+    def classical(spec: ModelSpec) -> FlakySkill:
+        if spec.name == DEPTH_PICK:
+            return skill(spec.name, Strategy.VISION, "CPU", PICK_IK_TICKS)
+        return skill(spec.name, Strategy.IK, "CPU", PLACE_IK_TICKS)
+
     return Registry(
         FAKE_CANDIDATES,
         {task: specs[0].name for task, specs in FAKE_CANDIDATES.items()},
-        {Kind.STUDIO: studio, Kind.OPENVINO: detector, Kind.FUSION: detector},
+        {
+            Kind.STUDIO: studio,
+            Kind.OPENVINO: detector,
+            Kind.FUSION: detector,
+            Kind.CLASSICAL: classical,
+        },
     )
 
 

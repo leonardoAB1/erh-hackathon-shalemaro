@@ -145,6 +145,14 @@ device = "GPU"
 name = "ik"
 kind = "ik"
 
+# Classical skills (policy/classical_skills.py) run Sasank's scripts'
+# planning through the station's arm: depth pick needs the taught pick map
+# (python -m shalemaro.classical.pick teach), place-bin the saved plates
+# (python -m shalemaro.policy.place_bin --rescan).
+[[models.pick.candidates]]
+name = "depth-pick"         # overhead depth + taught pick map
+kind = "classical"
+
 [models.place_good]         # no learned place model yet
 active = "ik"
 
@@ -152,12 +160,44 @@ active = "ik"
 name = "ik"
 kind = "ik"
 
+[[models.place_good.candidates]]
+name = "place-bin"          # AprilTag plate, place_bin.plan
+kind = "classical"
+
 [models.place_bad]
 active = "ik"
 
 [[models.place_bad.candidates]]
 name = "ik"
 kind = "ik"
+
+[[models.place_bad.candidates]]
+name = "place-bin"
+kind = "classical"
+
+# The classical skill a learned step falls back to, or that takes it over
+# (operator or monitor). ik: the station's IK pick / IK place.
+[models.pick_fallback]
+active = "ik"
+
+[[models.pick_fallback.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.pick_fallback.candidates]]
+name = "depth-pick"
+kind = "classical"
+
+[models.place_fallback]
+active = "ik"
+
+[[models.place_fallback.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.place_fallback.candidates]]
+name = "place-bin"
+kind = "classical"
 
 [models.anomaly]
 active = "patchcore"

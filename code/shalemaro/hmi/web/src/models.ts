@@ -14,11 +14,16 @@ const TASK_WORDS: Record<string, string> = {
   place_good: 'Place good',
   place_bad: 'Place bad',
   anomaly: 'Anomaly',
+  pick_fallback: 'Pick takeover',
+  place_fallback: 'Place takeover',
 }
+
+// No model to load or offload: CPU only.
+const CLASSICAL_KINDS = ['ik', 'classical']
 
 function status(view: ModelView): string {
   if (view.error) return `Fault: ${view.error}`
-  if (view.kind === 'ik') return 'Classical, no model'
+  if (CLASSICAL_KINDS.includes(view.kind)) return 'Classical, no model'
   return view.loaded ? 'Loaded' : 'Loads when needed'
 }
 
@@ -30,7 +35,7 @@ function row(view: ModelView, canSwap: boolean, canMove: boolean): string {
     + ` data-act="model" data-task="${task}"`
     + ` data-model="${escapeHtml(c.name)}"${canSwap ? '' : ' disabled'}>`
     + `${escapeHtml(c.name)}</button>`).join('')
-  const ik = view.kind === 'ik'
+  const ik = CLASSICAL_KINDS.includes(view.kind)
   const devices = DEVICES.map((d) => `<button type="button" role="radio"`
     + ` aria-checked="${view.device === d}" data-act="device"`
     + ` data-model="${task}" data-device="${d}"`

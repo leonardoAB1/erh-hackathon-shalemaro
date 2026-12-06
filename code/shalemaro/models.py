@@ -1,19 +1,24 @@
 """Which model solves each task, swappable from the HMI.
 
 Every task of the cell (pick, place on the good tray, place on the bad
-tray, anomaly detection) has candidates: models that solve it, declared in
+tray, anomaly detection, and the classical skill that takes over a pick
+or a place) has candidates: models that solve it, declared in
 ``station.toml`` under ``[models.<task>]``. One candidate is active. The
 operator swaps it, or moves it to another device, between cycles.
 
 A model is built only when it is first needed (``get``) and cached until
 it is swapped or released. How a model is built depends on its kind
-(``studio``, ``openvino``, ``fusion``, ``ik``) and comes from factories
+(``studio``, ``openvino``, ``fusion``, ``classical``, ``ik``) and comes
+from factories
 the caller injects: the station supplies the real ones, the laptop demo
 fakes. This module imports nothing heavy.
 
 The CPU runs the logic; models run where their spec says (GPU or NPU
 mostly). An ``ik`` candidate means no learned model: the step uses its
-classical fallback.
+classical fallback. A ``classical`` candidate is a classical skill with no
+model either (depth pick, place bin): it runs on the CPU in place of the
+learned skill, or as the takeover fallback (``pick_fallback``,
+``place_fallback``).
 """
 
 from collections.abc import Callable
@@ -29,6 +34,10 @@ class Task(StrEnum):
     PLACE_GOOD = "place_good"
     PLACE_BAD = "place_bad"
     ANOMALY = "anomaly"
+    PICK_FALLBACK = "pick_fallback"
+    """The classical skill a pick falls back to, or that takes it over."""
+    PLACE_FALLBACK = "place_fallback"
+    """The classical skill a place (either tray) falls back to."""
 
 
 class Kind(StrEnum):
@@ -38,8 +47,15 @@ class Kind(StrEnum):
     """Anomalib IR per brick, ``detect.anomalib_ov.OpenVinoDetector``."""
     FUSION = "fusion"
     """YOLO and an Anomalib checkpoint, ``detect.fusion.FusionDetector``."""
+    CLASSICAL = "classical"
+    """A classical skill picked by name (``policy.classical_skills``)."""
     IK = "ik"
     """No learned model: the classical skill does the step."""
+
+
+CPU_KINDS = (Kind.IK, Kind.CLASSICAL)
+"""Kinds with no model to offload: they run on the CPU only."""
+FALLBACK_TASKS = (Task.PICK_FALLBACK, Task.PLACE_FALLBACK)
 
 
 DEVICES = ("CPU", "GPU", "NPU")
@@ -85,7 +101,7 @@ def _ik(task: Task) -> ModelSpec:
 
 def _spec(task: Task, item: dict) -> ModelSpec:
     kind = Kind(item.get("kind", Kind.STUDIO))
-    device = str(item.get("device", "CPU" if kind is Kind.IK else ""))
+    device = str(item.get("device", "CPU" if kind in CPU_KINDS else ""))
     device = (device or DEFAULT_MODEL_DEVICE).upper()
     if device not in DEVICES:
         raise ValueError(f"[models.{task}] {item['name']}: device {device}")
@@ -128,6 +144,8 @@ def _derived(raw: dict) -> tuple[dict[Task, list[ModelSpec]], dict]:
         Task.PLACE_GOOD: [_ik(Task.PLACE_GOOD)],
         Task.PLACE_BAD: [_ik(Task.PLACE_BAD)],
         Task.ANOMALY: [anomaly],
+        Task.PICK_FALLBACK: [_ik(Task.PICK_FALLBACK)],
+        Task.PLACE_FALLBACK: [_ik(Task.PLACE_FALLBACK)],
     }
     return candidates, {t: c[0].name for t, c in candidates.items()}
 
@@ -191,6 +209,8 @@ class Registry:
         return self._candidates[task][self._active[task]]
 
     def is_learned(self, task: Task | str) -> bool:
+        """Whether the active candidate is built: anything but ``ik``. A
+        ``classical`` skill counts: it replaces the station's own."""
         return self.active(task).kind is not Kind.IK
 
     def loaded(self, task: Task | str) -> bool:
@@ -255,7 +275,8 @@ class Registry:
         task = Task(task)
         device = device.upper()
         spec = self.active(task)
-        if device not in DEVICES or (spec.kind is Kind.IK and device != "CPU"):
+        cpu_only = spec.kind in CPU_KINDS
+        if device not in DEVICES or (cpu_only and device != "CPU"):
             raise ModelError(f"{spec.name} cannot run on {device}")
         model = self._built.get(task)
         switch = getattr(model, "set_device", None)
