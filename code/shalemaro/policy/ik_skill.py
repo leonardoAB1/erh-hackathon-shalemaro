@@ -87,6 +87,11 @@ DROP_ABOVE_M = 0.08
 DROP_DESCEND_M = 0.03
 """How far to go down from above before opening."""
 
+HOVER_HEIGHT_M = 0.04
+"""The hover test's height above its target."""
+HOVER_HOLD_S = 3.0
+"""How long the hover test holds above the target."""
+
 
 @dataclass
 class Waypoint:
@@ -563,6 +568,87 @@ class IkPlaceSkill(_IkSkill):
             Waypoint({**lower, **opened}, "release", GRIP_SETTLE_S),
             Waypoint({**above, **opened}, "retreat"),
         ]
+
+
+class IkHoverSkill(_IkSkill):
+    """A test from the HMI: the tip to ``HOVER_HEIGHT_M`` above the
+    target, hold there, then the taught home pose. The gripper stays as it
+    is. Once held, ``reach_error_m`` is the distance from the tip (FK of
+    the measured joints) to the hover point: how well the arm reaches what
+    IK asked for. It says nothing about the calibration; the tag gap
+    does.
+    """
+
+    name = "ik_hover"
+    strategy = Strategy.IK
+
+    def __init__(
+        self,
+        arm: ArmCommander,
+        kinematics: Kinematics,
+        joints: ArmJoints,
+        home: Mapping[str, float],
+        T_base_world: np.ndarray | None = None,
+        height_m: float = HOVER_HEIGHT_M,
+        hold_s: float = HOVER_HOLD_S,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(arm, clock)
+        self.kinematics = kinematics
+        self.joints = joints
+        self.home = dict(home)
+        self.T_base_world = T_base_world
+        self.height_m = height_m
+        self.hold_s = hold_s
+        self.point: np.ndarray | None = None
+        self.reach_error_m: float | None = None
+        self.tag_gap_m: float | None = None
+        self.on_hold: Callable[[dict[str, float]], float | None] | None = None
+        """Called with the measured joints at the end of the hold; gives
+        the gripper tag's gap to FK in metres, None when not seen."""
+
+    def plan(
+        self, ctx: CycleContext, joints: dict[str, float]
+    ) -> list[Waypoint]:
+        self.reach_error_m = None
+        self.tag_gap_m = None
+        target = ctx.target or (ctx.station.pose if ctx.station else None)
+        if target is None:
+            raise PlanError(FailReason.ERROR, "no target pose")
+        pose = to_base(target, self.T_base_world)
+        if pose is None:
+            raise PlanError(
+                FailReason.ERROR, f"cannot move {target.frame} to base"
+            )
+        point = np.array([pose.x, pose.y, pose.z + self.height_m])
+        self.point = point
+        q = self._solve(
+            "hover",
+            point,
+            pose.yaw,
+            self.joints.to_radians(joints),
+            APPROACH_MAX_TILT_RAD,
+            IK_SEEDS,
+        )
+        hover = self.joints.to_robot(q)
+        grip = {GRIPPER: joints[GRIPPER]}
+        clear = self._rise("clear", joints, point[2])
+        if clear is not None:
+            clear.targets.update(grip)
+        home = {**self.home, **grip}
+        return [
+            *([clear] if clear is not None else []),
+            Waypoint({**hover, **grip}, "hover", self.hold_s, self._held),
+            Waypoint(home, "home"),
+        ]
+
+    def _held(self, measured: dict[str, float]) -> SkillStatus | None:
+        if self.point is not None:
+            tip, _ = self._tip(measured)
+            self.reach_error_m = float(np.linalg.norm(tip - self.point))
+        if self.on_hold is not None:
+            self.tag_gap_m = self.on_hold(dict(measured))
+        return None
 
 
 class TaughtPoseSkill(_WaypointSkill):
