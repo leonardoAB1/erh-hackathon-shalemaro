@@ -48,6 +48,10 @@ DEPTH_RETRY_S = 2.0
 DEPTH_READ_TIMEOUT_S = 2.0
 SURVEY_FRESH_S = 1.0
 """A depth image older than this is not paired with the colour frame."""
+GRIPPER_JOINT = "gripper.pos"
+POSE_ERROR_CHECKS = 3
+"""Gripper tag looks in a row that disagree with FK before IK takes
+over: one bad detection is not enough."""
 CAMERA_SAVE_SHIFT_M = 0.002
 """Save the overhead camera pose when it moved more than this."""
 
@@ -478,7 +482,12 @@ def build_station(
         on_timing=on_timing,
         on_set_device=lambda _model, device: inspector.set_device(device),
     )
-    orchestrator.supervisor.monitors.append(stall_monitor(arm))
+    supervisor = orchestrator.supervisor
+    supervisor.monitors.append(stall_monitor(arm))
+    supervisor.monitors.extend(
+        takeover_monitors(config, arm, joints, kinematics, cell)
+    )
+    supervisor.grasp_probe = grasp_probe(arm, gripper)
     orchestrator.devices = station_health(session, depth, calibration)
     return orchestrator
 
@@ -492,6 +501,86 @@ def no_model_result(brick: str | None) -> Any:
     from shalemaro.detect.result import BAD, DefectResult
 
     return DefectResult(BAD, NO_MODEL_SCORE, NO_MODEL_SCORE, brick=brick)
+
+
+def grasp_probe(arm: Any, gripper: Any) -> Callable[[], bool | None]:
+    """Whether the jaws hold a block now, from the gripper reading."""
+
+    def probe() -> bool | None:
+        joints = arm.read_joints()
+        if not joints or GRIPPER_JOINT not in joints:
+            return None
+        return bool(gripper.holds(joints[GRIPPER_JOINT]))
+
+    return probe
+
+
+def takeover_monitors(
+    config: CellConfig,
+    arm: Any,
+    joints: Any,
+    kinematics: Any,
+    cell: "StationCell",
+) -> list[Any]:
+    """Monitors that hand a learned step to IK: a joint near its limit,
+    and FK against the gripper tag when the hand-eye came from it."""
+    from shalemaro.perception.survey import gripper_tag_id
+    from shalemaro.perception.tags import detect_tags
+    from shalemaro.policy.kinematics import BASE_LINK, Kinematics
+    from shalemaro.policy.monitors import (
+        gripper_tag_pose,
+        joint_limit_monitor,
+        only_learned,
+        pose_error_monitor,
+    )
+
+    monitors = [
+        only_learned(
+            joint_limit_monitor(arm, joints, kinematics.lower, kinematics.upper)
+        )
+    ]
+    calibration = cell.calibration
+    tag = gripper_tag_id(config)
+    if (
+        tag is None
+        or calibration is None
+        or calibration.T_world_base is None
+        or calibration.T_link_tag is None
+        or not calibration.tag_link
+    ):
+        return monitors
+    tag_kinematics = Kinematics(base=BASE_LINK, tip=calibration.tag_link)
+    T_link_tag = calibration.T_link_tag
+
+    def detect(frame: np.ndarray) -> dict[int, np.ndarray]:
+        found = detect_tags(frame, cell.intrinsics, size_m=config.tag_size_m)
+        return {t.id: t.T_cam_tag for t in found}
+
+    def camera() -> np.ndarray | None:
+        latest = cell.calibration
+        return latest.T_world_cam.get("overhead") if latest else None
+
+    def tag_in_base() -> np.ndarray | None:
+        reading = arm.read_joints()
+        if not reading:
+            return None
+        q = joints.to_radians(reading)
+        if len(tag_kinematics.active) > len(q):
+            q = np.r_[q, joints.maps["gripper"].to_rad(reading[GRIPPER_JOINT])]
+        return tag_kinematics.fk(q) @ T_link_tag
+
+    seen = gripper_tag_pose(cell.overhead.latest, detect, tag, camera)
+    monitors.append(
+        only_learned(
+            pose_error_monitor(
+                seen,
+                tag_in_base,
+                calibration.T_world_base,
+                consecutive=POSE_ERROR_CHECKS,
+            )
+        )
+    )
+    return monitors
 
 
 def paste_crop(
