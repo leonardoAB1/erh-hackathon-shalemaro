@@ -1,8 +1,9 @@
 # Shalemaro pitch
 
-The five slides introduce the picking task and edge deployment goal, explain
+The six slides introduce the picking task and edge deployment goal, explain
 the adaptability and safety challenges and the sorting loop, highlight object
-detection, VLA and Anomalib, and close with the live demo.
+detection, VLA and Anomalib, describe how we recorded SmolVLA
+demonstrations, and close with the live demo.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
