@@ -249,11 +249,18 @@ With a person at the station for every step that moves the arm:
    `placeholder = true`). It only reads the joints, and needs no HMI
    running. `home` is the safe park pose; `inspect` holds the block in
    front of the inspect camera, where the learned pick also ends
-3. Hand-eye calibration: `calibration.json` in the data folder, with the
-   robot base in world. Solve it from recorded episodes with the gripper
-   tag (`python -m shalemaro.perception.handeye_tag`, steps in its
-   docstring). Without it the IK pick and IK place report "no hand-eye
-   calibration" and the run holds; the learned pick still runs
+3. Hand-eye calibration: `~/shalemaro-data/calibration.json`, with the
+   robot base in world. It is fitted offline from recorded episodes with
+   the gripper tag, no arm motion (`shalemaro.perception.handeye_tag`,
+   #107): `extract`, then `fit --check`, then `fit --save`; details in its
+   docstring. A fit from 6 Dec is on the station at
+   `~/shalemaro-tmp/he2/out/calibration.json`: copy it to
+   `~/shalemaro-data/calibration.json` and (re)start the HMI, which reads
+   it at start. It is good to about 1 cm, so first do a hover test: an IK
+   approach that stops 3 to 5 cm above a brick, and check the offset by
+   eye before any full grasp. Without it the IK pick and IK place report
+   "no hand-eye calibration" and the run holds; the learned pick still
+   runs
 4. Stop any Studio page on the robot, then `scripts/hmi.sh` and open
    http://localhost:8000. Check the cameras, the survey overlay and an
    inspection first, then Step through one cycle, then Start
