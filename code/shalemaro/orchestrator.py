@@ -831,7 +831,8 @@ class Orchestrator:
         verdict = Verdict.GOOD if result.label == GOOD else Verdict.BAD
         self._event(
             EventKind.VERDICT,
-            f"{verdict.value} ({result.score:.3f} vs {result.threshold:.3f})",
+            f"{verdict.value} ({result.score:.3f} vs {result.threshold:.3f})"
+            + (f" [{result.views_text()}]" if result.views else ""),
             step=Step.DECIDE,
             strategy=Strategy.VISION,
         )

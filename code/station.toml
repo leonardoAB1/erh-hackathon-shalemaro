@@ -297,3 +297,9 @@ isolate = false     # grey background and reframing like the dataset crops
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
 # fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
 # fusion_stream = "inspection"
+
+# More cameras on the held brick: camera = a [[models.anomaly.candidates]]
+# name. The worst view decides; the HMI log shows each camera's score.
+# [inspect.extra_cameras]
+# gripper = "patchcore-gripper"   # IR for red_short and blue_short only
+# gripper = "fusion-wrist"        # or a fusion candidate with stream "wrist"

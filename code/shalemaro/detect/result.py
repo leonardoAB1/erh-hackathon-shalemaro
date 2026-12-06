@@ -31,10 +31,19 @@ class DefectResult:
     device: str = ""
     precision: str = ""
     latency_ms: float | None = None
+    views: dict[str, tuple[float, float]] = field(default_factory=dict)
+    """Score and threshold per camera, when several cameras inspected."""
 
     def __post_init__(self) -> None:
         if self.label not in (GOOD, BAD):
             raise ValueError(f"label must be {GOOD!r} or {BAD!r}")
+
+    def views_text(self) -> str:
+        """``inspect 1.20/3.00, gripper 0.80/3.00``; empty for one camera."""
+        return ", ".join(
+            f"{camera} {score:.2f}/{threshold:.2f}"
+            for camera, (score, threshold) in self.views.items()
+        )
 
     def margin(self) -> float:
         """Distance of the score from the threshold."""
