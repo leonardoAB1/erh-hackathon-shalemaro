@@ -121,7 +121,9 @@ function renderQuestion(snapshot: Snapshot): void {
   setHidden(box, !question)
   if (!question) return
   fieldText('q-text', question.text)
-  fieldText('q-sub', `Look at the ${question.camera} camera`)
+  const hint = `Look at the ${question.camera} camera`
+  fieldText('q-sub', question.text.toLowerCase()
+    .includes(hint.toLowerCase()) ? '' : hint)
   const can = allowed('answer', snapshot.run_state)
   const answers = [...question.answers].sort((a) => (a === 'bad' ? -1 : 1))
   fieldHtml('q-answers', answers.map((answer) => {
