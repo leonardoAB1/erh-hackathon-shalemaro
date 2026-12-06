@@ -103,14 +103,16 @@ to `[cycle] home_pose` (`neutral`: gripper raised, jaws straight down), and
 every motion skill first goes to its start pose: the candidate's
 `start_pose` (the VLA rest pose `vla_rest` for the Studio models, which
 were trained from it), else `[cycle] start_pose` (`neutral`). The pre-move
-(`policy/start_pose.py`) is skipped when the arm is already within 3 units
+(`policy/start_pose.py`) is skipped when the arm is already within 10 units
 on every body joint, and on a takeover or fallback (a handover, or the
 block already grasped): those start from where the arm is. It never moves
 the gripper, so a held block stays in the jaws. To the supervisor the
 wrapped skill keeps its name, strategy and device; the monitors see the
 phase that moves the arm, so the stall window starts again after the
-pre-move and the learned-only monitors leave it alone. A pose not taught
-yet (a placeholder) falls back to `[cycle] fallback_pose` (`vla_rest`).
+pre-move. It is best effort and never fails a step: no monitor watches
+it, and when it errors, has no pose or takes over 6 s, the skill starts
+from where the arm is. Home too: neutral (approximate values, refine with
+Save pose), then `[cycle] fallback_pose` (`vla_rest`), then it carries on.
 Teach a pose with Save pose in the HMI Tests view: it writes the arm's
 joints to `poses.toml` in the data folder (`~/shalemaro-data` on the
 station), which overrides `station.toml` at start and is used at once by

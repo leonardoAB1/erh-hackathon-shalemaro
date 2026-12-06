@@ -4,8 +4,13 @@ A model is trained, or a classical skill planned, from one start pose:
 the VLA rest pose for the learned picks, the neutral pose (gripper up,
 jaws down) for the rest. ``StartPoseSkill`` wraps a skill: it first goes
 to the skill's start pose with a ``TaughtPoseSkill``, then starts the
-skill itself. Already there (within ``ARRIVE_TOL`` on every body joint),
-it starts the skill at once.
+skill itself. Already near it (within ``NEAR_TOL`` on every body joint,
+gripper ignored), it starts the skill at once.
+
+Best effort: the pose logic is never why a step fails. A pre-move that
+fails, times out (``PREMOVE_TIMEOUT_S``) or has no pose to go to just
+starts the skill, and says so in ``note``. No monitor watches the
+pre-move (``unmonitored``), so the stall monitor cannot fail it.
 
 The pre-move never moves the gripper, so a held block stays in the jaws.
 It is skipped when the step continues from mid-motion: after a handover
@@ -15,18 +20,19 @@ starts from where the arm is.
 To the supervisor the wrapper is the wrapped skill: same name, strategy
 and device, so the learned-failure count and the takeover see the real
 strategy. Monitors see ``active``, the skill that moves the arm now, so
-the stall window starts again between the phases and learned-only
-monitors leave the pre-move alone.
+the stall window starts again when the skill itself starts.
 """
 
+import logging
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from shalemaro.contracts import FailReason, Strategy
 from shalemaro.policy.arm import ArmCommander
-from shalemaro.policy.ik_skill import ARRIVE_TOL, PlanError, TaughtPoseSkill
+from shalemaro.policy.ik_skill import PlanError, TaughtPoseSkill
 from shalemaro.skills import (
+    DONE,
     GRASPED,
     HANDOVER,
     RUNNING,
@@ -41,6 +47,12 @@ GRIPPER = "gripper.pos"
 PREMOVE = "premove"
 MAIN = "main"
 IDLE = "idle"
+NEAR_TOL = 10.0
+"""Robot units: every body joint this close to the pose is there."""
+PREMOVE_TIMEOUT_S = 6.0
+"""A pre-move or a best-effort pose move gives up after this."""
+
+log = logging.getLogger(__name__)
 
 PoseSource = Callable[[], Mapping[str, float] | None]
 """The pose's joints now, None when it cannot be used (not taught)."""
@@ -54,7 +66,7 @@ def body(pose: Mapping[str, float]) -> dict[str, float]:
 def near(
     joints: Mapping[str, float] | None,
     pose: Mapping[str, float],
-    tol: float = ARRIVE_TOL,
+    tol: float = NEAR_TOL,
 ) -> bool:
     """Every body joint of ``pose`` within ``tol`` of ``joints``."""
     if not joints:
@@ -72,7 +84,12 @@ def continues(ctx: CycleContext) -> bool:
 
 class NamedPoseSkill(TaughtPoseSkill):
     """A taught pose read when the skill starts, so a pose saved from the
-    HMI is used at once."""
+    HMI is used at once.
+
+    ``best_effort`` (Home): when the move fails or takes longer than
+    ``timeout_s``, it tries ``fallback`` once, then reports DONE anyway.
+    Only a cancel fails it.
+    """
 
     def __init__(
         self,
@@ -81,10 +98,57 @@ class NamedPoseSkill(TaughtPoseSkill):
         arm: ArmCommander,
         keep_gripper: bool = False,
         clock: Callable[[], float] = time.monotonic,
+        best_effort: bool = False,
+        fallback: PoseSource | None = None,
+        timeout_s: float = PREMOVE_TIMEOUT_S,
     ) -> None:
         super().__init__(name, {}, arm, clock=clock)
         self.source = source
         self.keep_gripper = keep_gripper
+        self.best_effort = best_effort
+        self.fallback = fallback
+        self.timeout_s = timeout_s
+        self.unmonitored = best_effort
+        """No monitor fails a best-effort move."""
+        self.note = ""
+        self._clock = clock
+        self._first = source
+        self._began = 0.0
+
+    def start(self, ctx: CycleContext) -> None:
+        self.source = self._first
+        self.note = ""
+        self._ctx = ctx
+        self._began = self._clock()
+        super().start(ctx)
+
+    def poll(self) -> SkillStatus:
+        status = super().poll()
+        if not self.best_effort:
+            return status
+        late = (
+            status.state is SkillState.RUNNING
+            and self._clock() - self._began > self.timeout_s
+        )
+        failed_move = status.state is SkillState.FAILED and (
+            status.reason is not FailReason.CANCELLED
+        )
+        if not (late or failed_move):
+            return status
+        why = "timed out" if late else status.detail
+        if self.fallback is not None and self.source is not self.fallback:
+            self.note = f"{self.name}: {why}; trying the fallback pose"
+            log.warning(self.note)
+            super().cancel()
+            self.source = self.fallback
+            self._began = self._clock()
+            super().start(self._ctx)
+            return RUNNING
+        self.note = f"{self.name}: {why}; carrying on"
+        log.warning(self.note)
+        if late:
+            super().cancel()
+        return DONE
 
     def plan(self, ctx: CycleContext, joints: dict[str, float]) -> list[Any]:
         pose = self.source()
@@ -110,8 +174,15 @@ class StartPoseSkill:
         self.source = source
         self.arm = arm
         self.premove = NamedPoseSkill(
-            pose_name, source, arm, keep_gripper=True, clock=clock
+            pose_name,
+            source,
+            arm,
+            keep_gripper=True,
+            clock=clock,
+            best_effort=True,
         )
+        self.note = ""
+        """Why the last pre-move was skipped or given up, for the log."""
         self._stage = IDLE
         self._ctx: CycleContext | None = None
 
@@ -131,6 +202,11 @@ class StartPoseSkill:
     def active(self) -> Skill:
         """The skill that moves the arm now, for the monitors."""
         return self.premove if self._stage == PREMOVE else self.skill
+
+    @property
+    def unmonitored(self) -> bool:
+        """No monitor fails the step during the pre-move."""
+        return self._stage == PREMOVE
 
     @property
     def phase(self) -> str:
@@ -154,7 +230,14 @@ class StartPoseSkill:
 
     def start(self, ctx: CycleContext) -> None:
         self._ctx = ctx
-        if self.needs_premove(ctx):
+        self.note = ""
+        try:
+            premove = self.needs_premove(ctx)
+        except Exception as error:  # noqa: BLE001 - best effort
+            self.note = f"start pose {self.start_pose}: {error}"
+            log.warning(self.note)
+            premove = False
+        if premove:
             self._stage = PREMOVE
             self.premove.start(ctx)
             return
@@ -169,10 +252,11 @@ class StartPoseSkill:
         status = self.premove.poll()
         if status.state is SkillState.RUNNING:
             return RUNNING
-        if status.state is SkillState.FAILED:
+        if status.reason is FailReason.CANCELLED:
             self._stage = IDLE
-            detail = f"start pose {self.start_pose}: {status.detail}"
-            return SkillStatus(status.state, status.reason, detail)
+            return status
+        # Done, or given up (best effort): the skill starts from here.
+        self.note = self.premove.note
         self._stage = MAIN
         self.skill.start(self._ctx)
         return RUNNING
