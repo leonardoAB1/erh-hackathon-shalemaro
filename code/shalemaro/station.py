@@ -240,7 +240,14 @@ class StationCell:
         return self.inspector.identify()
 
     def inspect(self, brick: str | None) -> Any:
-        return self.inspector.inspect(brick)
+        """The detector's result; for a brick with no model, an unsure
+        result, so the operator is asked instead of faulting the run."""
+        from shalemaro.detect.anomalib_ov import ModelNotFoundError
+
+        try:
+            return self.inspector.inspect(brick)
+        except ModelNotFoundError:
+            return no_model_result(brick)
 
     def emergency_stop(self) -> None:
         from shalemaro.policy.studio import emergency_stop
@@ -449,6 +456,17 @@ def build_station(
     orchestrator.supervisor.monitors.append(stall_monitor(arm))
     orchestrator.devices = station_health(session, depth, calibration)
     return orchestrator
+
+
+NO_MODEL_SCORE = 0.0
+"""Score and threshold of ``no_model_result``: a zero margin is unsure."""
+
+
+def no_model_result(brick: str | None) -> Any:
+    """An unsure inspection: score on the threshold, so ``DECIDE`` asks."""
+    from shalemaro.detect.result import BAD, DefectResult
+
+    return DefectResult(BAD, NO_MODEL_SCORE, NO_MODEL_SCORE, brick=brick)
 
 
 def paste_crop(

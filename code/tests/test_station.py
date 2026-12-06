@@ -122,3 +122,24 @@ def test_camera_pose_saved_only_when_it_moves() -> None:
     moved = pose.copy()
     moved[0, 3] = 0.01
     assert station._moved(moved)
+
+
+def test_brick_without_a_model_is_unsure_not_a_fault() -> None:
+    from shalemaro.detect.anomalib_ov import ModelNotFoundError
+
+    class Inspector:
+        def inspect(self, brick: str | None) -> None:
+            raise ModelNotFoundError(f"no model for {brick}")
+
+    station = cell(20.0)
+    station.inspector = Inspector()
+    result = station.inspect("purple_long")
+    assert result.brick == "purple_long"
+    assert result.margin() == 0.0
+    assert not result.model
+
+
+def test_station_toml_names_a_default_brick() -> None:
+    from shalemaro.detect.cell_parts import InspectSettings
+
+    assert InspectSettings.from_config(load().raw).default_brick
