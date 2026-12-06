@@ -1,5 +1,7 @@
 """The fusion detector with a fake YOLO and a fake anomaly model."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -14,6 +16,7 @@ from shalemaro.detect.fusion import (
     NO_BRICK,
     FusionDetector,
     StreamSettings,
+    crop_function,
     pick_box,
     verdict,
     xyxy_to_xywh,
@@ -164,3 +167,57 @@ def test_fusion_needs_config() -> None:
 def test_unknown_backend() -> None:
     with pytest.raises(ValueError):
         build_inspector({"inspect": {"backend": "nope"}}, lambda: FRAME)
+
+
+def test_crop_mode_defaults_to_masked() -> None:
+    s = StreamSettings.from_stream({"crop": {}})
+    assert s.crop_mode == "masked"
+    assert s.pad == pytest.approx(0.05)
+
+
+def test_crop_mode_square_keeps_old_pad() -> None:
+    s = StreamSettings.from_stream({"crop": {"mode": "square"}})
+    assert (s.crop_mode, s.pad) == ("square", pytest.approx(0.10))
+
+
+def test_crop_mode_unknown() -> None:
+    with pytest.raises(ValueError):
+        StreamSettings.from_stream({"crop": {"mode": "round"}})
+
+
+def test_crop_function_by_mode() -> None:
+    class Module:
+        def masked_crop(self) -> str:
+            return "masked"
+
+        def square_crop(self) -> str:
+            return "square"
+
+    module = Module()
+    assert crop_function(module, "masked")() == "masked"
+    assert crop_function(module, "square")() == "square"
+
+
+def test_repo_fusion_yaml_uses_masked_crops() -> None:
+    yaml = pytest.importorskip("yaml")
+    path = FUSION_SCRIPT.parents[1] / "configs" / "fusion.yaml"
+    cfg = yaml.safe_load(path.read_text())
+    for name, stream in cfg["streams"].items():
+        assert stream["crop"]["mode"] == "masked", name
+        anomaly = stream.get("anomaly")
+        if anomaly:
+            assert Path(anomaly["ckpt"]).name.startswith(name), name
+
+
+def test_masked_crop_blacks_out_outside_box() -> None:
+    pytest.importorskip("cv2")
+    pytest.importorskip("yaml")
+    from shalemaro.detect.fusion import load_fusion_module
+
+    module = load_fusion_module()
+    img = np.full((100, 100, 3), 200, dtype=np.uint8)
+    crop = module.masked_crop(img, (40, 40, 60, 50), 0.05)
+    assert crop.shape[0] == crop.shape[1]
+    assert crop[0, 0].sum() == 0
+    centre = crop.shape[0] // 2
+    assert crop[centre, centre].sum() == 3 * 200

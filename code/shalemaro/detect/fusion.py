@@ -15,11 +15,14 @@ in ``from_config``.
 ``[inspect]`` in ``station.toml``::
 
     backend = "fusion"
-    fusion_config = "/home/intel/shalemaro-data/models/marina/fusion.yaml"
+    # relative to code/
+    fusion_config = "models/anomaly_detection/fusion_inspector/configs/\
+fusion.yaml"
     # fusion_stream = "inspection"  # stream of fusion.yaml to run
 
-Relative paths inside ``fusion.yaml`` (weights, checkpoints, calibration)
-are resolved against the folder that holds it.
+A relative ``fusion_config`` is relative to ``code/``. Paths inside
+``fusion.yaml`` (weights, checkpoints, calibration) may use ``~``; relative
+ones are resolved against the folder that holds it.
 """
 
 import importlib.util
@@ -35,8 +38,9 @@ import numpy as np
 
 from shalemaro.detect.result import BAD, GOOD, DefectResult
 
+CODE_DIR = Path(__file__).resolve().parents[2]
 FUSION_SCRIPT = (
-    Path(__file__).resolve().parents[2]
+    CODE_DIR
     / "models"
     / "anomaly_detection"
     / "fusion_inspector"
@@ -56,7 +60,13 @@ DEFAULT_CONF = 0.25
 DEFAULT_IOU = 0.45
 DEFAULT_IMGSZ = 640
 DEFAULT_MAX_DET = 1
-DEFAULT_PAD = 0.10
+MASKED = "masked"
+SQUARE = "square"
+CROP_FUNCTIONS = {MASKED: "masked_crop", SQUARE: "square_crop"}
+"""``crop.mode`` -> function of ``fusion_inspector.py``. ``masked`` is the
+crop the released checkpoints were trained on (``anomalib/crop.py``)."""
+DEFAULT_CROP_MODE = MASKED
+DEFAULT_PADS = {MASKED: 0.05, SQUARE: 0.10}
 DEFAULT_CROP_SIZE = 256
 STD_FLOOR = 1e-6
 """Smallest spread of good scores, so a bad calibration cannot divide by
@@ -117,6 +127,11 @@ def load_fusion_module(path: Path = FUSION_SCRIPT) -> ModuleType:
     return module
 
 
+def crop_function(module: Any, mode: str) -> CropFn:
+    """The crop of ``fusion_inspector.py`` for ``crop.mode``."""
+    return getattr(module, CROP_FUNCTIONS[mode])
+
+
 def resolve(path: str | None, base: Path) -> Path | None:
     if path is None:
         return None
@@ -133,13 +148,19 @@ class StreamSettings:
     imgsz: int = DEFAULT_IMGSZ
     max_det: int = DEFAULT_MAX_DET
     pick: str = "conf"
-    pad: float = DEFAULT_PAD
+    crop_mode: str = DEFAULT_CROP_MODE
+    pad: float = DEFAULT_PADS[DEFAULT_CROP_MODE]
     crop_size: int = DEFAULT_CROP_SIZE
     anomaly: str = ""
 
     @classmethod
     def from_stream(cls, stream: dict) -> "StreamSettings":
         crop = stream.get("crop") or {}
+        mode = str(crop.get("mode", DEFAULT_CROP_MODE))
+        if mode not in CROP_FUNCTIONS:
+            raise ValueError(
+                f"crop mode {mode!r}: one of {list(CROP_FUNCTIONS)}"
+            )
         anomaly = stream.get("anomaly") or {}
         return cls(
             conf=float(stream.get("conf", DEFAULT_CONF)),
@@ -147,7 +168,8 @@ class StreamSettings:
             imgsz=int(stream.get("imgsz", DEFAULT_IMGSZ)),
             max_det=int(stream.get("max_det", DEFAULT_MAX_DET)),
             pick=str(stream.get("pick", "conf")),
-            pad=float(crop.get("pad", DEFAULT_PAD)),
+            crop_mode=mode,
+            pad=float(crop.get("pad", DEFAULT_PADS[mode])),
             crop_size=int(crop.get("size", DEFAULT_CROP_SIZE)),
             anomaly=str(anomaly.get("model", "")),
         )
@@ -208,7 +230,7 @@ class FusionDetector:
         stream of ``fusion.yaml``. Station environment only."""
         import yaml
 
-        config_path = Path(config_path).expanduser()
+        config_path = resolve(str(config_path), CODE_DIR)
         base = config_path.parent
         cfg = yaml.safe_load(config_path.read_text())
         stream_cfg = cfg["streams"][stream]
@@ -231,7 +253,7 @@ class FusionDetector:
         return cls(
             finder,
             scorer,
-            module.square_crop,
+            crop_function(module, settings.crop_mode),
             settings,
             mean=float(calib.get("mean", 0.0)),
             std=float(calib.get("std", 1.0)),
