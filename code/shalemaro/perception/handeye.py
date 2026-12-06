@@ -192,3 +192,51 @@ def load(path: Path | None = None) -> Calibration | None:
         T_link_tag=_matrix(data.get("T_link_tag")),
         fit_median_px=data.get("fit_median_px"),
     )
+
+
+Stamp = tuple[int, int]
+
+
+class CalibrationFile:
+    """``calibration.json`` as the HMI uses it: loaded at start, and again
+    whenever someone else writes it (a copy, a fit, another tool).
+
+    The cell's own saves update the stamp, so they are not taken as an
+    outside change.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or calibration_path()
+        self._seen: Stamp | None = None
+        self._bad: Stamp | None = None
+
+    def stamp(self) -> Stamp | None:
+        """Modification time and size, None when there is no file."""
+        try:
+            info = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return info.st_mtime_ns, info.st_size
+
+    def changed(self) -> bool:
+        """The file appeared or was written since it was last read."""
+        stamp = self.stamp()
+        return stamp is not None and stamp not in (self._seen, self._bad)
+
+    def load(self) -> Calibration | None:
+        """The calibration on disk. Raises ``ValueError`` when the file
+        does not parse (a copy still being written); it counts as changed
+        again only once it is written again."""
+        stamp = self.stamp()
+        try:
+            calibration = load(self.path)
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            self._bad = stamp
+            raise ValueError(f"{self.path.name} unreadable: {error}") from error
+        self._seen = stamp
+        return calibration
+
+    def save(self, calibration: Calibration) -> Path:
+        path = save(calibration, self.path)
+        self._seen = self.stamp()
+        return path
