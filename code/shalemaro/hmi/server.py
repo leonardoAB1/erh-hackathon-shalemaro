@@ -5,7 +5,7 @@
   operator commands, each answered with an ack
 - ``/stream/{camera}``: MJPEG, downscaled, encoded only while watched
 - ``/api/snapshot``, ``/api/metrics``, ``/api/cameras``: JSON
-- ``/``: the React app from ``web/dist``, or a minimal page without it
+- ``/``: the HMI page built into ``web/dist``, or a minimal page without it
 
 Messages on ``/ws``, server to client::
 
