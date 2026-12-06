@@ -75,6 +75,28 @@ The orchestrator runs `pick`, reads the defect signal and runs the matching
 sort policy. A small VLA in place of the policy selector is compared against
 the ACT set once the loop works.
 
+### Pick policy latency per device
+
+One forward pass of each exported network, measured on the station
+(Core Ultra X9 388H, Arc B390 iGPU, AI Boost NPU) on 2026-12-06 with
+`shalemaro.bench.policies`, OpenVINO 2026.5, FP32, random inputs, after
+warmup. ACT ran 30 timed passes and SmolVLA 15. Inputs: ACT takes the
+joint state (6) and three 384x384 images; SmolVLA takes the state, three
+512x512 images, a 48-token prompt and 50x32 noise.
+
+| Model | Device | p50 ms | p95 ms | Compile s |
+|---|---|---|---|---|
+| ACT (`pick-demos`, 15 epochs) | CPU | 59.3 | 62.1 | 0.7 |
+| ACT | GPU | 4.1 | 4.1 | 3.5 |
+| ACT | NPU | 8.0 | 11.4 | 2.0 |
+| smolvla-ft | CPU | 1948.6 | 1980.9 | 4.9 |
+| smolvla-ft | GPU | 78.0 | 79.2 | 6.7 |
+| smolvla-ft | NPU | does not compile | - | - |
+
+ACT is the learned pick model (`pick_model` in `code/station.toml`), on the
+GPU: 19 times faster than SmolVLA there, and it also runs on the NPU. This
+is the network alone, not a whole control step.
+
 ## Defect detection
 
 Anomalib trained on good blocks only, with augmentation, on crops of about
