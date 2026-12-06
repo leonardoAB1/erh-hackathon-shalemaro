@@ -81,6 +81,14 @@ export function testAct(el: HTMLElement, send: Send): void {
       `It replaces ${since}. The old file is kept as a backup.`,
       'Install', 'install_calibration')
   }
+  if (act === 'save-pose') {
+    const select = field('pose-name')[0] as HTMLSelectElement | undefined
+    const name = select?.value ?? 'neutral'
+    return confirm(`Save the pose ${name}?`,
+      'The arm\'s joints now become this pose. Home and the models that'
+        + ' start from it use it from the next motion.',
+      'Save', 'save_pose', { pose: name })
+  }
   const test = el.dataset.test ?? ''
   if (test === 'calib_check') return send('run_test', { test })
   const select = field('hover-target')[0] as HTMLSelectElement | undefined
@@ -149,6 +157,10 @@ export function renderTests(): void {
     '.view-tests [data-act="test"]')) {
     el.disabled = !available || !can
   }
+  const savePose = $('.view-tests [data-act="save-pose"]') as HTMLButtonElement
+  savePose.disabled = !available || !allowed('save_pose', run)
+  setAttr(savePose, 'title', allowed('save_pose', run) ? null
+    : WHY_NOT.save_pose)
   const recalButton = $('.view-tests [data-act="recalibrate"]')
   ;(recalButton as HTMLButtonElement).disabled = !available || !can || busy
   const install = $('.view-tests [data-act="install"]') as HTMLButtonElement

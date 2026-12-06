@@ -67,7 +67,7 @@ FUSION_NAME = "fusion"
 DEFAULT_MODEL_DEVICE = "GPU"
 DEFAULT_INSPECT_MODEL = "patchcore"
 DEFAULT_INSPECT_DEVICE = "NPU"
-SPEC_KEYS = ("name", "kind", "device")
+SPEC_KEYS = ("name", "kind", "device", "start_pose")
 INSPECT_OPTIONS = ("precision", "default_brick")
 FUSION_OPTIONS = {
     "fusion_config": "config",
@@ -86,6 +86,9 @@ class ModelSpec:
     options: dict[str, Any] = field(default_factory=dict, compare=False)
     """Kind-specific settings: Studio task prompt, IR precision, fusion
     config path, ..."""
+    start_pose: str = field(default="", compare=False)
+    """The ``[poses.<name>]`` a motion skill starts from; empty for the
+    ``[cycle] start_pose`` default."""
 
 
 Factory = Callable[[ModelSpec], Any]
@@ -107,7 +110,8 @@ def _spec(task: Task, item: dict) -> ModelSpec:
     if device not in DEVICES:
         raise ValueError(f"[models.{task}] {item['name']}: device {device}")
     options = {k: v for k, v in item.items() if k not in SPEC_KEYS}
-    return ModelSpec(task, str(item["name"]), kind, device, options)
+    start_pose = str(item.get("start_pose", ""))
+    return ModelSpec(task, str(item["name"]), kind, device, options, start_pose)
 
 
 def _derived(raw: dict) -> tuple[dict[Task, list[ModelSpec]], dict]:

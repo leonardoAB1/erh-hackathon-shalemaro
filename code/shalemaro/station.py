@@ -12,6 +12,11 @@ Wires what the other modules provide into one ``Orchestrator``:
   runs as a Studio model; the IK pick, IK place and taught poses go
   through Studio's joint-targets control (``scripts/patch_studio_targets.py``).
 - The emergency stop closes the session: the arm holds with torque on.
+- Known start poses: Home goes to ``[cycle] home_pose`` (neutral), and
+  every motion skill first goes to its start pose (``start_pose`` of its
+  candidate, else ``[cycle] start_pose``) unless it is already there or
+  continues a handover (``policy.start_pose``). A pose not taught yet
+  falls back to ``[cycle] fallback_pose`` (the VLA rest pose).
 
 A pose not yet taught, or a missing calibration, does not stop the HMI:
 the motion step that needs it fails with a reason and the run holds with
@@ -27,7 +32,7 @@ from typing import Any
 
 import numpy as np
 
-from shalemaro.config import CellConfig
+from shalemaro.config import CellConfig, poses_path, read_poses, save_pose
 from shalemaro.contracts import DeviceHealth, FailReason, Health, Strategy
 from shalemaro.fsm import Step
 from shalemaro.models import (
@@ -340,6 +345,10 @@ def _pose(raw: dict, name: str) -> tuple[dict[str, float] | None, str]:
         return None, str(error)
 
 
+Wrap = Callable[[Any, ModelSpec], Any]
+"""Wraps a built motion skill, for example to start it from its pose."""
+
+
 def model_factories(
     settings: StudioSettings,
     session: Any,
@@ -348,11 +357,14 @@ def model_factories(
     inspect_pose: dict[str, float] | None,
     loads: dict[Task, Any],
     arm: Any = None,
+    wrap: Wrap | None = None,
+    home_pose: dict[str, float] | None = None,
 ) -> dict[Kind, Factory]:
     """How the station builds each kind of model. A Studio policy starts
     loading on its device at once (``prepare``); its pending load goes to
     ``loads`` so the caller can wait for it. A classical skill drives
-    ``arm`` (the ``ArmCommander``)."""
+    ``arm`` (the ``ArmCommander``). ``wrap`` goes around every motion
+    skill (``StartPoseSkill``)."""
     from shalemaro.detect.cell_parts import (
         CAMERA,
         InspectSettings,
@@ -360,6 +372,9 @@ def model_factories(
     )
 
     inspect = InspectSettings.from_config(raw)
+
+    def wrapped(skill: Any, spec: ModelSpec) -> Any:
+        return wrap(skill, spec) if wrap is not None else skill
 
     def studio(spec: ModelSpec) -> Any:
         from shalemaro.policy.studio import find_named, list_models
@@ -385,7 +400,7 @@ def model_factories(
             backend=str(options.get("backend", settings.backend)),
         )
         loads[spec.task] = skill.prepare()
-        return skill
+        return wrapped(skill, spec)
 
     def openvino(spec: ModelSpec) -> Any:
         from shalemaro.detect.anomalib_ov import OpenVinoDetector
@@ -421,14 +436,15 @@ def model_factories(
         if arm is None:
             raise ModelError(f"{spec.name}: no arm to drive")
         options = spec.options
-        return classical_skill(
+        skill = classical_skill(
             str(options.get("skill", spec.name)),
             arm,
             raw.get("arm", {}),
             inspect_pose,
             options,
-            _pose(raw, "home")[0],
+            home_pose,
         )
+        return wrapped(skill, spec)
 
     return {
         Kind.STUDIO: studio,
@@ -477,14 +493,15 @@ def build_station(
     )
     from shalemaro.perception.frames import invert
     from shalemaro.perception.survey import draw_overlay
-    from shalemaro.policy.ik_skill import (
-        IkPickSkill,
-        IkPlaceSkill,
-        TaughtPoseSkill,
+    from shalemaro.policy.ik_skill import IkPickSkill, IkPlaceSkill
+    from shalemaro.policy.joints import (
+        ArmJoints,
+        GripperSettings,
+        resolve_pose,
     )
-    from shalemaro.policy.joints import ArmJoints, GripperSettings
     from shalemaro.policy.kinematics import Kinematics
     from shalemaro.policy.monitors import stall_monitor
+    from shalemaro.policy.start_pose import NamedPoseSkill, StartPoseSkill
     from shalemaro.policy.studio import StudioSession
     from shalemaro.policy.studio_arm import StudioArm
 
@@ -498,7 +515,19 @@ def build_station(
     gripper = GripperSettings.from_config(raw["arm"])
     kinematics = Kinematics()
     inspect_pose, inspect_why = _pose(raw, "inspect")
-    home_pose, home_why = _pose(raw, "home")
+
+    def pose_source(name: str) -> Callable[[], dict[str, float] | None]:
+        """The pose now: a pose saved from the HMI is used at once."""
+        return lambda: resolve_pose(raw, name, config.fallback_pose)[0]
+
+    home_pose = pose_source(config.home_pose)()
+
+    def from_start_pose(skill: Any, name: str = "") -> Any:
+        name = name or config.start_pose
+        return StartPoseSkill(skill, name, pose_source(name), arm)
+
+    def wrap(skill: Any, spec: ModelSpec) -> Any:
+        return from_start_pose(skill, spec.start_pose)
 
     def ik_skills(calibration: Any) -> tuple[Any, Any]:
         """The IK pick and place for a calibration, or why not."""
@@ -516,30 +545,43 @@ def build_station(
                 Strategy.IK,
             )
         else:
-            pick = IkPickSkill(
-                arm, kinematics, joints, inspect_pose, T_base_world, gripper
+            pick = from_start_pose(
+                IkPickSkill(
+                    arm,
+                    kinematics,
+                    joints,
+                    inspect_pose,
+                    T_base_world,
+                    gripper,
+                )
             )
         if T_base_world is None:
             place: Any = UnavailableSkill(
                 "ik_place", "no hand-eye calibration", Strategy.IK
             )
         else:
-            place = IkPlaceSkill(arm, kinematics, joints, T_base_world, gripper)
+            place = from_start_pose(
+                IkPlaceSkill(arm, kinematics, joints, T_base_world, gripper)
+            )
         return pick, place
 
     # the cell loads the calibration; use_calibration swaps these in
     ik_pick, ik_place = ik_skills(None)
-    home: Any = (
-        TaughtPoseSkill("home", home_pose, arm)
-        if home_pose is not None
-        else UnavailableSkill("taught_home", home_why)
-    )
+    home = NamedPoseSkill("home", pose_source(config.home_pose), arm)
     loads: dict[Task, Any] = {}
     registry = Registry(
         config.models,
         config.active_models,
         model_factories(
-            settings, session, project_id, raw, inspect_pose, loads, arm
+            settings,
+            session,
+            project_id,
+            raw,
+            inspect_pose,
+            loads,
+            arm,
+            wrap,
+            home_pose,
         ),
     )
     _initial_pick(registry, loads)
@@ -661,7 +703,24 @@ def build_station(
     orchestrator.bench = StationBench(
         cell, arm, joints, home_pose, use_calibration
     )
+    orchestrator.pose_saver = pose_saver(arm, raw, poses_path())
     return orchestrator
+
+
+def pose_saver(arm: Any, raw: dict, path: Path) -> Callable[[str], str]:
+    """Saves the arm's joints now as ``[poses.<name>]`` in ``path`` (never
+    in station.toml) and in ``raw``, so skills that read the pose when
+    they start use it at once."""
+
+    def save(name: str) -> str:
+        reading = arm.read_joints()
+        if not reading:
+            raise RuntimeError("no joint reading from the arm")
+        save_pose(path, name, reading)
+        raw.setdefault("poses", {})[name] = read_poses(path)[name]
+        return f"Pose {name} saved to {path}"
+
+    return save
 
 
 NO_MODEL_SCORE = 0.0

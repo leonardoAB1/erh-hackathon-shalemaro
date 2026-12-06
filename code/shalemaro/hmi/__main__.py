@@ -25,7 +25,7 @@ from pathlib import Path
 from shalemaro.bench.paths import data_dir, monitor_dir
 from shalemaro.bench.trials import BAD, GOOD
 from shalemaro.bench.weekend import WeekendCache
-from shalemaro.config import DEFAULT_CONFIG, CellConfig, load
+from shalemaro.config import DEFAULT_CONFIG, CellConfig, load, poses_path
 from shalemaro.hmi.truth import TRUTH_FILE, TruthFile, cycle_logger
 from shalemaro.orchestrator import (
     CycleRecord,
@@ -111,7 +111,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.preview_survey and not args.fake:
         parser.error("--preview-survey requires --fake")
-    config = load(args.config)
+    config = load(args.config, poses_path())
 
     from shalemaro.hmi.server import create_app
 

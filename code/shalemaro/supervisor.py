@@ -234,8 +234,11 @@ class Supervisor:
     ) -> FailReason | None:
         if elapsed > self.chains[ctx.step].timeout_s:
             return FailReason.TIMEOUT
+        # A skill in phases (``StartPoseSkill``) shows the monitors the
+        # one that moves the arm now.
+        moving = getattr(skill, "active", skill)
         for monitor in self.monitors:
-            reason = monitor(ctx, skill, elapsed)
+            reason = monitor(ctx, moving, elapsed)
             if reason is not None:
                 return reason
         return None

@@ -245,6 +245,9 @@ class Orchestrator:
         for example to reload a changed calibration. A text it returns
         goes in the events."""
         self._housekept = float("-inf")
+        self.pose_saver: Callable[[str], str] | None = None
+        """Saves the arm's joints now as a named pose; returns what it
+        did. None where poses cannot be saved."""
         self.last_test: TestResult | None = None
         self._test = ""
         self._test_skill: Skill | None = None
@@ -624,6 +627,17 @@ class Orchestrator:
         try:
             done = self.bench.install()
         except cell_tests.TestError as error:
+            return False, str(error)
+        self._event(EventKind.RUN, done)
+        return None
+
+    def _cmd_save_pose(self, pose: str) -> tuple[bool, str] | None:
+        """Save where the arm is now as ``[poses.<pose>]`` (Save pose)."""
+        if self.pose_saver is None:
+            return False, "Saving poses is not available"
+        try:
+            done = self.pose_saver(str(pose))
+        except Exception as error:  # noqa: BLE001 - shown to the operator
             return False, str(error)
         self._event(EventKind.RUN, done)
         return None

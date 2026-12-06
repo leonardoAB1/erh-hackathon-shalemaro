@@ -343,6 +343,21 @@
               </div>
             </section>
             <section class="card">
+              <h2 class="card-title">Save pose</h2>
+              <p class="mute small">Saves where the arm is now. Home and
+                every model start from these poses; the file in the data
+                folder overrides station.toml.</p>
+              <div class="test-row">
+                <select data-f="pose-name" aria-label="Pose to save">
+                  <option value="neutral">Neutral (home)</option>
+                  <option value="vla_rest">VLA rest</option>
+                  <option value="inspect">Inspect</option>
+                </select>
+                <button type="button" class="btn" data-act="save-pose">
+                  Save pose</button>
+              </div>
+            </section>
+            <section class="card">
               <h2 class="card-title">Last test</h2>
               <p class="test-result" data-f="test-last">None yet</p>
             </section>
