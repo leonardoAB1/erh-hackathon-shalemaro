@@ -114,6 +114,8 @@ function act(el: HTMLElement): void {
       return send('ack', { alarm_id: data.alarm })
     case 'answer':
       return send('answer', { answer: data.answer })
+    case 'truth':
+      return send('set_truth', { truth: data.truth })
     case 'device':
       return send('set_device', { model: data.model, device: data.device })
     case 'model':

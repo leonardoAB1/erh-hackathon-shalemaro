@@ -14,7 +14,7 @@ export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
   | 'bind_tag' | 'take_over' | 'run_test' | 'recalibrate'
-  | 'install_calibration'
+  | 'install_calibration' | 'set_truth'
 
 export interface Pose {
   frame: string
@@ -158,6 +158,52 @@ export interface Metrics {
   fallback_rate: Record<string, number>
   models: ModelMetric[]
   software: Record<string, string>
+  trials: number
+  escape_rate: number | null
+  overkill_rate: number | null
+  type_accuracy: number | null
+  first_grasp_rate: number | null
+  accel_share: number | null
+  openvino_share: number | null
+  detect_p50_ms: number | null
+  thermal_headroom_c: number | null
+  scorecard: Scorecard | null
+}
+
+/** Mirror of bench/scorecard.py. */
+export interface KpiScore {
+  key: string
+  title: string
+  unit: string
+  value: number | null
+  target: number
+  /** Share of full marks, 0 to 1, or null when not measured. */
+  points: number | null
+}
+
+export interface CriterionScore {
+  criterion: string
+  title: string
+  /** Out of 25, or null when nothing is measured. */
+  score: number | null
+  kpis: KpiScore[]
+}
+
+export interface Scorecard {
+  criteria: CriterionScore[]
+  /** Out of 100, over the criteria with a score. */
+  total: number | null
+  measured: number
+  of: number
+}
+
+export interface LastBlock {
+  cycle: number
+  brick: string | null
+  verdict: Verdict | null
+  bowl: 'good' | 'bad' | null
+  truth: 'good' | 'bad' | null
+  true_type: string | null
 }
 
 export interface Snapshot {
@@ -181,6 +227,7 @@ export interface Snapshot {
   metrics: Metrics | null
   models: ModelView[]
   tests: TestsView
+  last_block: LastBlock | null
   version: number
 }
 

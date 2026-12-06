@@ -5,6 +5,7 @@ import { fieldHtml, setHidden, $ } from './dom'
 import { allowed, STEP_WORDS, WHY_NOT } from './fsm'
 import { deviceChip } from './marks'
 import { escapeHtml, fmt } from './model'
+import { renderScorecard } from './scorecard'
 import { state } from './state'
 import type { Metrics, ModelMetric, Step } from './types'
 
@@ -99,6 +100,7 @@ export function renderPerformance(): void {
   const m = state.metrics
   setHidden($('[data-f="perf-wait"]'), m != null)
   if (!m) return
+  renderScorecard(m.scorecard)
   const temp = maxTemp(m)
   const fallback = Object.entries(m.fallback_rate)
   const worst = fallback.length ? Math.max(...fallback.map(([, r]) => r))

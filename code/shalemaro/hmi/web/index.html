@@ -215,6 +215,7 @@
                 <section class="card events">
                   <header class="card-head">
                     <h2 class="small-title">Last events</h2>
+                    <span class="truth" data-f="truth"></span>
                     <button type="button" class="link-btn" data-act="events-all"
                       aria-pressed="false">All</button>
                   </header>
@@ -226,6 +227,13 @@
 
           <section class="view view-performance" aria-label="Performance">
             <p class="mute" data-f="perf-wait">Waiting for metrics</p>
+            <section class="card scorecard">
+              <header class="card-head">
+                <h2 class="card-title">Scorecard</h2>
+                <span class="score-total" data-f="score-total"></span>
+              </header>
+              <div class="score-grid" data-f="scorecard"></div>
+            </section>
             <div class="perf-tiles" data-f="perf-tiles"></div>
             <section class="card">
               <h2 class="card-title">Models</h2>
