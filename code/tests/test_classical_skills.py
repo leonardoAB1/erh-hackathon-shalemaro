@@ -276,6 +276,71 @@ def test_depth_pick_takeover_with_the_block_held(
     assert frames == []
 
 
+LOW_TIP = np.array([0.22, 0.0, 0.02])
+"""A tip 2 cm over the table, under the home pose's 8 cm."""
+
+
+def low_arm(units: DriverUnits, held: bool) -> FakeArm:
+    """The jaws low over the table, in Sasank's convention (URDF radians
+    are driver degrees)."""
+    from shalemaro.policy.kinematics import Kinematics
+
+    sol = Kinematics().solve_top_down(LOW_TIP, 0.0, np.zeros(5), 0.15)
+    assert sol is not None
+    joints = units.to_station(np.degrees(sol.q))
+    arm = FakeArm(joints={**joints, GRIPPER: 0.0}, holding=held)
+    if held:
+        arm.joints[GRIPPER] = arm.targets[GRIPPER] = arm.held
+    return arm
+
+
+def tip_height(units: DriverUnits, joints: dict) -> float:
+    from shalemaro.policy.kinematics import Kinematics
+
+    q = np.radians(units.to_driver(joints)[:5])
+    return float(Kinematics().fk(q)[2, 3])
+
+
+def track_heights(arm: FakeArm, units: DriverUnits) -> list[tuple]:
+    """Records (tip height, tip x, y) at every read of the fake arm."""
+    from shalemaro.policy.kinematics import Kinematics
+
+    kin = Kinematics()
+    seen: list[tuple] = []
+    read = arm.read_joints
+
+    def reading() -> dict:
+        joints = read()
+        q = np.radians(units.to_driver(joints)[:5])
+        seen.append(tuple(kin.fk(q)[:3, 3]))
+        return joints
+
+    arm.read_joints = reading
+    return seen
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_depth_pick_rises_before_going_home_from_low(
+    tmp_path: Path, units: DriverUnits, held: bool
+) -> None:
+    arm = low_arm(units, held)
+    assert tip_height(units, arm.joints) < 0.03
+    skill, frames = depth_pick(tmp_path, units, arm)
+    ctx = pick_ctx()
+    if held:
+        ctx.extras[GRASPED] = True
+    seen = track_heights(arm, units)
+    skill.start(ctx)
+    labels: list[str] = []
+    assert drive(skill, labels).state is SkillState.DONE
+    expected = ["close", "clear", "home"] if held else ["clear", CLEAR_VIEW]
+    assert labels[: len(expected)] == expected
+    # Straight up first: no sideways move while the tip is low.
+    for x, y, z in seen:
+        if z < 0.06:
+            assert np.hypot(x - LOW_TIP[0], y - LOW_TIP[1]) < 0.02
+
+
 def test_depth_pick_cancel_holds_the_arm(
     tmp_path: Path, units: DriverUnits
 ) -> None:
