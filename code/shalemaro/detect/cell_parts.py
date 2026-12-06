@@ -20,6 +20,7 @@ survey and grasp parts.
     backend = "openvino"  # or "fusion": Marina's YOLO + Anomalib checkpoint
     fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
     fusion_stream = "inspection"
+    fusion_python = "~/anomalib-env/bin/python"  # run it in a worker
 """
 
 from collections.abc import Callable
@@ -93,6 +94,9 @@ class InspectSettings:
     backend: str = OPENVINO_BACKEND
     fusion_config: str | None = None
     fusion_stream: str = "inspection"
+    fusion_python: str | None = None
+    """Python of the Anomalib environment; set, the detector runs there in
+    a worker (``detect.fusion_worker``)."""
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -199,6 +203,14 @@ def fusion_detector(settings: InspectSettings) -> Detector:
 
     if not settings.fusion_config:
         raise ValueError("backend 'fusion' needs [inspect] fusion_config")
+    if settings.fusion_python:
+        from shalemaro.detect.fusion_worker import FusionWorkerDetector
+
+        return FusionWorkerDetector(
+            settings.fusion_python,
+            settings.fusion_config,
+            settings.fusion_stream,
+        )
     return FusionDetector.from_config(
         Path(settings.fusion_config), settings.fusion_stream
     )

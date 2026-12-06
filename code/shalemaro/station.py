@@ -400,6 +400,7 @@ def model_factories(
             InspectSettings(
                 fusion_config=options.get("config"),
                 fusion_stream=str(options.get("stream", "inspection")),
+                fusion_python=options.get("python"),
             )
         )
         if not detector.set_device(spec.device):

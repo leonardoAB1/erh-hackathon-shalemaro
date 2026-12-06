@@ -182,6 +182,7 @@ kind = "fusion"
 device = "CPU"
 config = "~/shalemaro-data/models/marina/fusion.yaml"
 stream = "inspection"
+python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks them
 
 [rules]
 unsure_band = 0.05
