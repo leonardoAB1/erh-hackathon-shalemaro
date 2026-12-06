@@ -201,7 +201,11 @@ class StationCell:
         self.gripper_empty = gripper_empty
         self.reconnect = reconnect
         self.intrinsics = load_intrinsics(config, "overhead")
-        self.calibration = handeye.load()
+        self.calibration_file = handeye.CalibrationFile()
+        try:
+            self.calibration = self.calibration_file.load()
+        except ValueError:
+            self.calibration = None
         self.reference = survey.load_depth_reference(config)
         self.last_result: Any = None
         self._saved_cam: np.ndarray | None = None
@@ -241,7 +245,7 @@ class StationCell:
                 calibration, "overhead", T_world_cam
             )
             if self._moved(T_world_cam):
-                handeye.save(self.calibration)
+                self.calibration_file.save(self.calibration)
                 self._saved_cam = T_world_cam
         return result.survey
 
@@ -461,7 +465,6 @@ def build_station(
     patch applied, and a person at the station before any run starts."""
     from shalemaro.detect.anomalib_ov import draw_heatmap
     from shalemaro.detect.cell_parts import Inspector, InspectSettings
-    from shalemaro.perception import handeye
     from shalemaro.perception.cameras import (
         INSPECT,
         OVERHEAD,
@@ -491,7 +494,6 @@ def build_station(
     joints = ArmJoints.from_config(raw["arm"])
     gripper = GripperSettings.from_config(raw["arm"])
     kinematics = Kinematics()
-    calibration = handeye.load()
     inspect_pose, inspect_why = _pose(raw, "inspect")
     home_pose, home_why = _pose(raw, "home")
 
@@ -522,7 +524,8 @@ def build_station(
             place = IkPlaceSkill(arm, kinematics, joints, T_base_world, gripper)
         return pick, place
 
-    ik_pick, ik_place = ik_skills(calibration)
+    # the cell loads the calibration; use_calibration swaps these in
+    ik_pick, ik_place = ik_skills(None)
     home: Any = (
         TaughtPoseSkill("home", home_pose, arm)
         if home_pose is not None
@@ -603,7 +606,22 @@ def build_station(
         ]
         orchestrator.devices = station_health(session, depth, latest)
 
-    use_calibration(calibration)
+    use_calibration(cell.calibration)
+
+    def reload_calibration() -> str | None:
+        """Use the calibration file again when someone else wrote it."""
+        if not cell.calibration_file.changed():
+            return None
+        latest = cell.calibration_file.load()
+        cell.calibration = latest
+        use_calibration(latest)
+        if latest is None or latest.T_world_base is None:
+            return "Calibration reloaded: no hand-eye in it"
+        fit = latest.fit_median_px
+        px = f", fit {fit:.1f} px" if fit is not None else ""
+        return f"Calibration reloaded: {latest.world_source or 'unknown'}{px}"
+
+    orchestrator.housekeeping = reload_calibration
     supervisor.grasp_probe = grasp_probe(arm, gripper)
     orchestrator.bench = StationBench(
         cell, arm, joints, home_pose, use_calibration

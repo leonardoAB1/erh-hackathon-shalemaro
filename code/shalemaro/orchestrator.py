@@ -53,6 +53,8 @@ from shalemaro.skills import CycleContext, Skill
 from shalemaro.supervisor import Attempt, Chain, Outcome, Supervisor
 
 EVENT_HISTORY = 50
+HOUSEKEEPING_PERIOD_S = 1.0
+"""How often ``housekeeping`` runs while no motion step does."""
 BOWLS: dict[StationRole, str] = {
     StationRole.GOOD_TRAY: GOOD,
     StationRole.BAD_TRAY: BAD,
@@ -227,6 +229,7 @@ class Orchestrator:
         registry: Registry | None = None,
         bench: cell_tests.TestBench | None = None,
         truth: Truth | None = None,
+        housekeeping: Callable[[], str | None] | None = None,
     ) -> None:
         self.config = config
         self.rules: Rules = config.rules
@@ -237,6 +240,11 @@ class Orchestrator:
         self.on_set_device = on_set_device
         self.registry = registry
         self.bench = bench
+        self.housekeeping = housekeeping
+        """Called from ``tick`` about once a second while no motion runs,
+        for example to reload a changed calibration. A text it returns
+        goes in the events."""
+        self._housekept = float("-inf")
         self.last_test: TestResult | None = None
         self._test = ""
         self._test_skill: Skill | None = None
@@ -926,6 +934,7 @@ class Orchestrator:
     def tick(self) -> None:
         """Advances the run by what can be done now. Never blocks long."""
         now = self.clock()
+        self._housekeep(now)
         if self.run_state is RunState.HOLDING:
             self.run_state = RunState.HELD
             return
@@ -953,6 +962,19 @@ class Orchestrator:
             self._run(self.step)
         except Exception as error:  # noqa: BLE001 - any device error faults
             self._fault(error)
+
+    def _housekeep(self, now: float) -> None:
+        if self.housekeeping is None or self.supervisor.busy:
+            return
+        if now - self._housekept < HOUSEKEEPING_PERIOD_S:
+            return
+        self._housekept = now
+        try:
+            text = self.housekeeping()
+        except Exception as error:  # noqa: BLE001 - never faults the run
+            text = f"Housekeeping: {error}"
+        if text:
+            self._event(EventKind.RUN, text)
 
     def _finish_step(self, step: Step, latency_s: float | None = None) -> None:
         view = self._views.get(step)

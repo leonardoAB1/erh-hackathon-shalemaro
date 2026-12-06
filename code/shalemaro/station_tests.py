@@ -203,13 +203,12 @@ class StationBench:
         return Candidate(candidate, view)
 
     def install(self) -> str:
-        from shalemaro.perception import handeye
-
         candidate = self.job.candidate
         if candidate is None:
             raise TestError("Nothing to install: recalibrate first")
-        path = install_calibration(candidate.calibration)
-        self.cell.calibration = handeye.load(path)
+        calibration_file = self.cell.calibration_file
+        path = install_calibration(candidate.calibration, calibration_file.path)
+        self.cell.calibration = calibration_file.load()
         self.rebuild(self.cell.calibration)
         self.job.installed()
         return f"Calibration installed in {path}, the old one kept"
