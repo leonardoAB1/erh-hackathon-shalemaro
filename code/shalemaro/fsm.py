@@ -57,6 +57,7 @@ class Command(StrEnum):
     SET_STRATEGY = "set_strategy"
     SET_DEVICE = "set_device"
     BIND_TAG = "bind_tag"
+    TAKE_OVER = "take_over"
 
 
 ALLOWED: dict[Command, frozenset[RunState]] = {
@@ -78,6 +79,7 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
     ),
     Command.SET_DEVICE: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.BIND_TAG: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.TAKE_OVER: frozenset({RunState.RUNNING}),
 }
 """Run states in which each command is accepted."""
 
@@ -94,6 +96,7 @@ WHY_NOT: dict[Command, str] = {
     Command.SET_STRATEGY: "Pause or stop the run first",
     Command.SET_DEVICE: "Stop the run first",
     Command.BIND_TAG: "Stop the run first",
+    Command.TAKE_OVER: "Only while a learned skill moves the arm",
 }
 """Why a command is not available, shown next to the control."""
 
