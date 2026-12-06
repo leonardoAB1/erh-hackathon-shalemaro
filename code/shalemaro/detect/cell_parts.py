@@ -17,6 +17,9 @@ survey and grasp parts.
     default_brick = "red_short"  # model for an unknown brick; omit = fault
     min_confidence = 0.5
     isolate = false  # grey background and reframing like the dataset crops
+    backend = "openvino"  # or "fusion": Marina's YOLO + Anomalib checkpoint
+    fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
+    fusion_stream = "inspection"
 """
 
 from collections.abc import Callable
@@ -42,6 +45,8 @@ CROP_MARGIN = 0.2
 """Space around the brick, as a share of its larger side."""
 INSPECT_SECTION = "inspect"
 CAMERA = "inspect"
+OPENVINO_BACKEND = "openvino"
+FUSION_BACKEND = "fusion"
 
 FrameSource = Callable[[], np.ndarray | None]
 Roi = tuple[int, int, int, int]
@@ -85,6 +90,9 @@ class InspectSettings:
     crops. Off by default: on the dataset's own test crops it changed the
     PatchCore F1 (red_long 0.89 -> 1.00, red_short 0.75 -> 0.57), so turn
     it on only once the station's raw ROI crops are checked against it."""
+    backend: str = OPENVINO_BACKEND
+    fusion_config: str | None = None
+    fusion_stream: str = "inspection"
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -164,10 +172,15 @@ def build_inspector(
     models_dir: Path | None = None,
     core: Any = None,
 ) -> Inspector:
-    """An Inspector with an OpenVINO detector, from station.toml."""
+    """An Inspector with the configured detector, from station.toml."""
+    settings = InspectSettings.from_config(raw_config)
+    if settings.backend == FUSION_BACKEND:
+        settings.isolate = False  # YOLO finds the brick in the raw ROI
+        return Inspector(frame_source, fusion_detector(settings), settings)
+    if settings.backend != OPENVINO_BACKEND:
+        raise ValueError(f"unknown inspect backend {settings.backend!r}")
     from shalemaro.detect.anomalib_ov import OpenVinoDetector
 
-    settings = InspectSettings.from_config(raw_config)
     detector = OpenVinoDetector(
         models_dir,
         camera=CAMERA,
@@ -178,3 +191,14 @@ def build_inspector(
         core=core,
     )
     return Inspector(frame_source, detector, settings)
+
+
+def fusion_detector(settings: InspectSettings) -> Detector:
+    """Marina's YOLO + Anomalib stream, from ``fusion_config``."""
+    from shalemaro.detect.fusion import FusionDetector
+
+    if not settings.fusion_config:
+        raise ValueError("backend 'fusion' needs [inspect] fusion_config")
+    return FusionDetector.from_config(
+        Path(settings.fusion_config), settings.fusion_stream
+    )
