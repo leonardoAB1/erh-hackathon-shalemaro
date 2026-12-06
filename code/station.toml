@@ -344,3 +344,9 @@ frame_interval_s = 0.1  # between frames when a model inspects several
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
 # fusion_config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 # fusion_stream = "inspection"
+
+# More cameras on the held brick: camera = a [[models.anomaly.candidates]]
+# name. The worst view decides; the HMI log shows each camera's score.
+# [inspect.extra_cameras]
+# gripper = "patchcore-gripper"   # IR for red_short and blue_short only
+# gripper = "fusion-wrist"        # or a fusion candidate with stream "wrist"
