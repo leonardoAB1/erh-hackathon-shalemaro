@@ -202,6 +202,19 @@ def create_app(
     from fastapi.responses import HTMLResponse, StreamingResponse
     from fastapi.staticfiles import StaticFiles
 
+    class PageFiles(StaticFiles):
+        """The built page. HTML is revalidated on every load, so a browser
+        never keeps an old page that points at an old bundle; the hashed
+        assets it names may still be cached."""
+
+        def file_response(
+            self, full_path: Any, *args: Any, **kwargs: Any
+        ) -> Any:
+            response = super().file_response(full_path, *args, **kwargs)
+            if str(full_path).endswith(".html"):
+                response.headers["Cache-Control"] = "no-cache"
+            return response
+
     state: dict[str, Metrics] = {"metrics": Metrics()}
 
     def devices() -> list[DeviceHealth]:
@@ -324,7 +337,7 @@ def create_app(
 
     index = static_dir / "index.html" if static_dir else None
     if index is not None and index.exists():
-        app.mount("/", StaticFiles(directory=static_dir, html=True), "web")
+        app.mount("/", PageFiles(directory=static_dir, html=True), "web")
     else:
         streams = "".join(
             f'<img src="/stream/{name}" alt="{name}">' for name in cameras

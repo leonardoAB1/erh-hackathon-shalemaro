@@ -95,3 +95,18 @@ def test_mjpeg_first_chunk(client: TestClient) -> None:
 
 def test_unknown_camera(client: TestClient) -> None:
     assert client.get("/stream/nope?frames=1").status_code == 404
+
+
+def test_page_is_revalidated(tmp_path: Path) -> None:
+    static = tmp_path / "dist"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<!doctype html>", newline="\n")
+    (static / "assets" / "app-1.js").write_text("", newline="\n")
+    orchestrator, _cell, metrics = build_fake(load(), tmp_path, seed=1)
+    app = create_app(orchestrator, fake_cameras(), metrics, static_dir=static)
+    with TestClient(app) as test_client:
+        page = test_client.get("/")
+        asset = test_client.get("/assets/app-1.js")
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "no-cache"
+    assert "cache-control" not in asset.headers
