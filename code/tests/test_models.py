@@ -189,7 +189,7 @@ def test_station_toml_lists_the_tasks() -> None:
     place = config.models[Task.PLACE_GOOD]
     assert [s.kind for s in place] == [Kind.IK, Kind.CLASSICAL]
     # Sasank's depth pick and place_bin by default; IK takes over.
-    assert config.active_models[Task.PICK] == "depth-pick"
+    assert config.active_models[Task.PICK] == "ACT"
     for task in (Task.PLACE_GOOD, Task.PLACE_BAD):
         assert config.active_models[task] == "place-bin"
     for task in FALLBACK_TASKS:

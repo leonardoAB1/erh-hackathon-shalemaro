@@ -1170,7 +1170,10 @@ class Orchestrator:
         if not survey.blocks:
             self._end_run("Pick area empty")
             return
-        self.block = survey.blocks[0]
+        # A block in the pick area first: the others (trays, the table
+        # edge) are usually out of reach.
+        inside = [b for b in survey.blocks if b.in_demo_area]
+        self.block = (inside or survey.blocks)[0]
         if self.view is not None:
             self.view.brick = self.block.brick
         self._enter(Step.PICK)
@@ -1236,6 +1239,7 @@ class Orchestrator:
                 Step.SURVEY,
             )
             self.view.grasp_attempts = 0
+            self._run_market()
             return
         self._event(
             EventKind.STEP_FAILED,
