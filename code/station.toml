@@ -112,7 +112,7 @@ gripper_tag_link = "moving_jaw_so101_v1_link"
 host = "localhost:7860"
 project = "erh-2026"
 environment = "shalemaro-data"
-pick_model = "ACT"   # learned pick (smolvla-ft, SmolVLA-h100gpu); remove for IK
+pick_model = "ACT"   # learned pick (smolvla-ft2, smolvla-ft, ...); remove for IK
 pick_task = "pick up the lego brick"
 pick_device = "GPU"              # CPU | GPU | NPU
 backend = "openvino"
@@ -128,6 +128,11 @@ active = "ACT"
 
 [[models.pick.candidates]]
 name = "ACT"                # act, studio/models/9dad47b2
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "smolvla-ft2"        # smolvla-ft fine-tuned on Modal, 24d19d04
 kind = "studio"
 device = "GPU"
 
