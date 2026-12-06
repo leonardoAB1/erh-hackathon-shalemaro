@@ -104,9 +104,10 @@ step "Physical AI Studio ($STUDIO_BRANCH) in $STUDIO_DIR"
 if [ ! -d "$STUDIO_DIR/.git" ]; then
     git clone --branch "$STUDIO_BRANCH" "$STUDIO_REPO" "$STUDIO_DIR"
 else
-    # The events and targets patches change tracked files; take them out for
-    # the update.
+    # The events, targets and modal patches change tracked files; take them
+    # out for the update.
     python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR" --revert
+    python3 "$REPO_DIR/scripts/patch_studio_modal.py" "$STUDIO_DIR" --revert
     python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR" --revert
     git -C "$STUDIO_DIR" fetch -q origin "$STUDIO_BRANCH"
     git -C "$STUDIO_DIR" checkout -q "$STUDIO_BRANCH"
@@ -130,6 +131,8 @@ npm install
 python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR"
 # Joint targets and torque release for the HMI's classical skills.
 python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR"
+# Modal training deploys: the image gets the deploy-time names and secret.
+python3 "$REPO_DIR/scripts/patch_studio_modal.py" "$STUDIO_DIR"
 # Scalable SmolVLA start noise (stops the arm jitter, see vla-training.md).
 "$STUDIO_DIR/application/backend/.venv/bin/python" \
     "$REPO_DIR/scripts/patch_studio_noise.py"
