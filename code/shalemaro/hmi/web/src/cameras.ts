@@ -75,12 +75,12 @@ export function buildCameras(): void {
     section.setAttribute('aria-label', `${title} camera`)
     section.innerHTML = '<header class="cam-head">'
       + `<b>${title}</b>`
-      + `<span class="fps" data-c="fps" hidden>${icon('i-play')}`
+      + `<span class="fps" data-c="fps" hidden>`
       + '<span data-c="rate"></span></span>'
       + '<span class="look" data-c="look" hidden>Look here</span>'
       + '<span class="grow"></span>'
       + `<button type="button" class="icon-btn" data-act="focus"`
-      + ` data-cam="${cam}" aria-pressed="false">${icon('i-crosshair')}`
+      + ` data-cam="${cam}" aria-pressed="false">${icon('i-eye')}`
       + '</button>'
       + `<button type="button" class="icon-btn" data-act="enlarge"`
       + ` data-cam="${cam}" aria-label="Enlarge ${title}"`
