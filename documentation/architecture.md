@@ -77,13 +77,13 @@ its device from the HMI Models card between cycles (`swap_model`,
 `set_device`). A model is built the first time it is needed and kept until
 it is swapped or released.
 
-| Task | Active | Other candidates |
-|---|---|---|
-| `pick` | ACT (Studio, GPU) | smolvla-ft, SmolVLA-h100gpu (GPU), `depth-pick`, `ik` |
-| `place_good`, `place_bad` | `ik` | `place-bin` |
-| `pick_fallback` | `ik` | `depth-pick` |
-| `place_fallback` | `ik` | `place-bin` |
-| `anomaly` | fusion IR (GPU) | PatchCore IR (GPU), AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion-torch (CPU worker) |
+| Task | Active | Other candidates | Start pose |
+|---|---|---|---|
+| `pick` | `depth-pick` | ACT, smolvla-ft, smolvla-ft2, SmolVLA-h100gpu (Studio, GPU), `ik` | `vla_rest` for the Studio models, else `neutral` |
+| `place_good`, `place_bad` | `place-bin` | `ik` | `neutral` |
+| `pick_fallback` | `ik` | `depth-pick` | none on a takeover |
+| `place_fallback` | `ik` | `place-bin` | none on a takeover |
+| `anomaly` | fusion IR (GPU) | PatchCore IR (GPU), AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion-torch (CPU worker) | - |
 
 No learned place model exists yet, so place is classical. `depth-pick`
 (overhead depth and a taught pick map) and `place-bin` (AprilTag plate and
@@ -97,6 +97,24 @@ limit, the gripper tag disagrees with FK, the step times out, or the
 operator presses Take over. It plans from the arm's current joints, rises
 straight up when the tip is low, and skips the grasp when the jaws already
 hold the block (`CycleContext.extras`).
+
+**Known start poses.** Every process starts from a known pose. Home goes
+to `[cycle] home_pose` (`neutral`: gripper raised, jaws straight down), and
+every motion skill first goes to its start pose: the candidate's
+`start_pose` (the VLA rest pose `vla_rest` for the Studio models, which
+were trained from it), else `[cycle] start_pose` (`neutral`). The pre-move
+(`policy/start_pose.py`) is skipped when the arm is already within 3 units
+on every body joint, and on a takeover or fallback (a handover, or the
+block already grasped): those start from where the arm is. It never moves
+the gripper, so a held block stays in the jaws. To the supervisor the
+wrapped skill keeps its name, strategy and device; the monitors see the
+phase that moves the arm, so the stall window starts again after the
+pre-move and the learned-only monitors leave it alone. A pose not taught
+yet (a placeholder) falls back to `[cycle] fallback_pose` (`vla_rest`).
+Teach a pose with Save pose in the HMI Tests view: it writes the arm's
+joints to `poses.toml` in the data folder (`~/shalemaro-data` on the
+station), which overrides `station.toml` at start and is used at once by
+Home and the pre-moves (`inspect` after a restart).
 
 ### Pick policy latency per device
 
