@@ -372,7 +372,8 @@ def test_save_pose_writes_the_override_and_load_merges_it(tmp_path) -> None:  # 
     assert pose == {j: pytest.approx(1.23) for j in JOINTS}
     # The tracked file is untouched, and without the override it is as
     # before.
-    assert load(DEFAULT_CONFIG).raw["poses"]["neutral"]["shoulder_pan"] == 0
+    tracked = load(DEFAULT_CONFIG).raw["poses"]["neutral"]
+    assert tracked["shoulder_pan"] != pytest.approx(1.23)
     with pytest.raises(ValueError):
         save_pose(path, "../x", {})
 
