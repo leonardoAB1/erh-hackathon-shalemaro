@@ -1,0 +1,3 @@
+# Weights and checkpoints (*.pt, *.ckpt) are ignored by the root
+# .gitignore; configs, metrics and sweep CSVs are tracked.
+data/

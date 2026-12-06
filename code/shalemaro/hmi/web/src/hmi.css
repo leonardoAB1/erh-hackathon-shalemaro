@@ -1,0 +1,1589 @@
+/* The operator HMI. All layout is here: CSS grids switched by container
+   queries, sizes in rem from one root font that follows the window. No
+   script runs on resize. No motion at all (HMI convention): no
+   transitions, animations or blinking; a state change applies at once.
+
+   ISA-101: neutral greys, one calm accent for selection and primary
+   actions, saturated colour only for states and alarms. */
+
+:root {
+  --page: #f3f3f5;
+  --card: #ffffff;
+  --line: #e3e3e8;
+  --line-strong: #c9c9d1;
+  --ink: #1d1d22;
+  --mute: #6b6b76;
+  --accent: #0f5e66;
+  --accent-ink: #ffffff;
+  --accent-tint: #e4f0f1;
+  --ok: #1e8e3e;
+  --warn: #b06000;
+  --bad: #c5221f;
+  --p3: #c99a00;
+  --warn-tint: #fdf1e2;
+  --bad-tint: #fce8e6;
+  --p3-tint: #fdf7dc;
+  --draw: #7d7d87;
+  --draw-fill: #4a4a52;
+  --soft: #ececf0;
+  --brick-unknown: #c9c9d1;
+  --tape: #141416;
+  --tape-edge: #6b6b76;
+  --video: #000000;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* Type: 12, 14, 16, 20 and 28 px at 1920x1080. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-xl: 1.25rem;
+  --text-big: 1.75rem;
+  --gap: 0.5rem;
+  --pad: 0.75rem;
+  --radius: 3px;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --page: #0e0e11;
+  --card: #18181c;
+  --line: #2a2a31;
+  --line-strong: #3b3b44;
+  --ink: #ececf1;
+  --mute: #9a9aa6;
+  --accent: #4aa3ab;
+  --accent-ink: #0b1d1f;
+  --accent-tint: #15302f;
+  --ok: #4cbf68;
+  --warn: #e0912f;
+  --bad: #f0625a;
+  --p3: #e2c044;
+  --warn-tint: #33240f;
+  --bad-tint: #3a1614;
+  --p3-tint: #302a10;
+  --draw: #7b7b86;
+  --draw-fill: #c9c9d1;
+  --soft: #26262c;
+  --brick-unknown: #4a4a52;
+  --tape: #050506;
+  --tape-edge: #9a9aa6;
+  color-scheme: dark;
+}
+
+/* The whole UI scales like a slide: every size is in rem and the root
+   font follows the window's limiting side. 16 px at 1920x1080, 21 px at
+   2560x1460, never under 16 px so body text stays readable. */
+html {
+  font-size: clamp(16px, min(1.48vh, 0.833vw), 26px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: var(--text-base) / 1.4 var(--font-sans);
+  overflow: hidden;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1, h2, h3, p, ol, ul {
+  margin: 0;
+  padding: 0;
+}
+
+ol, ul {
+  list-style: none;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mute { color: var(--mute); }
+.small { font-size: var(--text-xs); }
+.nowrap { white-space: nowrap; }
+.grow { flex: 1; }
+
+.icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Every button takes clicks across at least 44 px (2.75rem), even when
+   it is drawn smaller: an invisible box around it takes the click. */
+button {
+  position: relative;
+  cursor: pointer;
+}
+
+button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 2.75rem);
+  height: max(100%, 2.75rem);
+  transform: translate(-50%, -50%);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--mute);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--mute);
+}
+
+.icon-btn:hover,
+.icon-btn[aria-pressed='true'] { color: var(--ink); }
+
+.icon-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.link-btn {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font-size: var(--text-xs);
+  padding: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--card);
+}
+
+.card-title {
+  margin-bottom: 0.75rem;
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.small-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.chip-dev {
+  padding: 0 0.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font: 600 var(--text-xs) / 1rem var(--font-mono);
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------- shell */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Status bar */
+.status {
+  container: status / inline-size;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 4.5rem;
+  padding-right: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.logo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 5.375rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 1rem;
+  border-left: 1px solid var(--line);
+}
+
+.group .lbl,
+.group .sub {
+  font-size: var(--text-xs);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group .val {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.g-machine { width: clamp(11rem, 22cqw, 16rem); }
+.g-mode { width: 9rem; }
+.g-block { width: 11rem; }
+.g-alarms { width: clamp(10rem, 20cqw, 14rem); }
+.g-devices { flex: 1; min-width: 9rem; }
+
+.marks {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ne107 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 2px;
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.ne107 .icon { width: 0.6875rem; height: 0.6875rem; stroke-width: 3.5; }
+.ne-ok { background: var(--ok); }
+.ne-check { background: var(--warn); }
+.ne-out_of_spec { background: var(--p3); }
+.ne-maintenance { background: var(--accent); }
+.ne-failure { background: var(--bad); }
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-left: 0.75rem;
+}
+
+.details-btn { display: none; color: var(--mute); }
+
+.details-pop {
+  inset: auto;
+  top: 4.75rem;
+  right: 1rem;
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.375rem;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.details-pop .group {
+  border-left: 0;
+  padding: 0.375rem 1rem;
+}
+
+.theme-btn .to-light { display: none; }
+[data-theme='dark'] .theme-btn .to-light { display: block; }
+[data-theme='dark'] .theme-btn .to-dark { display: none; }
+
+.stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 9.375rem;
+  height: 3.5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bad);
+  color: #fff;
+  font-size: var(--text-xl);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.stop .icon { width: 1.25rem; height: 1.25rem; }
+
+/* A narrow bar folds Mode and Block into Details, then Devices too;
+   Machine, Alarms and STOP always show. */
+@container status (max-width: 74rem) {
+  .status .fold { display: none; }
+  .details-btn { display: inline-flex; }
+}
+
+@container status (max-width: 52rem) {
+  .status .fold-more { display: none; }
+}
+
+/* State label: icon, word and colour, never colour alone. */
+.state-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.st-ok { color: var(--ok); }
+.st-warn { color: var(--warn); }
+.st-mute { color: var(--mute); }
+.st-bad { color: var(--bad); }
+
+/* Priority shapes, ISA-18.2: 1 red diamond, 2 amber triangle, 3 yellow
+   square, each with its number. */
+.prio {
+  width: 1.375rem;
+  height: 1.375rem;
+  flex: none;
+}
+
+.prio text {
+  font: 700 11px var(--font-sans);
+  text-anchor: middle;
+}
+
+/* Alarm banner: solid colour, shape and words. No blinking. */
+.banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 0.5rem solid;
+  font-size: var(--text-sm);
+}
+
+.banner.p1 { border-left-color: var(--bad); background: var(--bad-tint); }
+.banner.p2 { border-left-color: var(--warn); background: var(--warn-tint); }
+.banner.p3 { border-left-color: var(--p3); background: var(--p3-tint); }
+
+.banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.banner-text > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Rail */
+.rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 5.375rem;
+  padding: 0.5rem 0.375rem;
+  border-right: 1px solid var(--line);
+  background: var(--card);
+}
+
+.rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--mute);
+  font-size: var(--text-xs);
+}
+
+.rail button[aria-current='page'] {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.rail .icon { width: 1.25rem; height: 1.25rem; }
+
+.rail-count {
+  padding: 0 0.375rem;
+  border-radius: 1rem;
+  background: var(--bad);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* The work area: main panel, run bar and cameras. */
+.work {
+  container: work / size;
+  flex: 1;
+  min-width: 0;
+}
+
+.work-grid {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) min(31%, 37.5rem);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'main cams' 'run cams';
+}
+
+/* Tall and narrow, like half a screen: cameras in a row under the main
+   panel. */
+@container work (max-aspect-ratio: 5/4) {
+  .work-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'main' 'cams' 'run';
+  }
+}
+
+.main {
+  grid-area: main;
+  min-height: 0;
+  padding: var(--gap);
+  overflow: auto;
+}
+
+.main.stale { opacity: 0.6; filter: grayscale(1); }
+
+.view { display: none; }
+.main[data-view='process'] .view-process,
+.main[data-view='performance'] .view-performance,
+.main[data-view='alarms'] .view-alarms { display: flex; }
+
+.view-process { height: 100%; }
+
+.view-performance,
+.view-alarms {
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ------------------------------------------------------------ run bar */
+
+.runbar {
+  container: run / inline-size;
+  grid-area: run;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  height: 3rem;
+  padding: 0 1rem;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  font-size: var(--text-sm);
+}
+
+.progress {
+  width: 8rem;
+  height: 0.25rem;
+  flex: none;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.run-step { white-space: nowrap; }
+
+.run-msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+}
+
+.run-kpi {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+@container run (max-width: 60rem) { .run-kpi { display: none; } }
+@container run (max-width: 36rem) { .progress { display: none; } }
+@container run (max-width: 30rem) { .run-step { display: none; } }
+
+/* ------------------------------------------------------------ cameras */
+
+.cams-col {
+  grid-area: cams;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gap) var(--gap) var(--gap) 0;
+}
+
+@container work (max-aspect-ratio: 5/4) {
+  .cams-col {
+    flex-direction: row;
+    padding: 0 var(--gap) var(--gap);
+  }
+}
+
+.cam-tabs {
+  display: none;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--card);
+}
+
+.cam-tabs button {
+  flex: 1;
+  height: 2.25rem;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.cam-tabs button:first-child { border-left: 0; }
+
+.cam-tabs button[aria-selected='true'] {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Wide and short: one camera at a time, chosen with the tabs. */
+@container work (max-height: 37.5rem) and (min-aspect-ratio: 5/4) {
+  .cam-tabs { display: flex; }
+  .cam:not(.active) { display: none; }
+}
+
+.cam {
+  container: cam / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--card);
+}
+
+.cam.active { border-color: var(--accent); }
+
+.cam-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.cam.active .cam-head {
+  border-bottom: 2px solid var(--accent);
+  background: var(--accent-tint);
+}
+
+.cam-head .fps {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--ok);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.cam-head .fps .icon { width: 0.625rem; height: 0.625rem; }
+.cam-head .look {
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+@container cam (max-width: 17rem) { .cam-head .fps { display: none; } }
+
+.stream {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--video);
+}
+
+@container work (max-aspect-ratio: 5/4) {
+  .cam { flex: 1 1 0; }
+  .stream { flex: none; aspect-ratio: 16 / 9; }
+}
+
+.stream img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stream.broken img { visibility: hidden; }
+
+.cam-clock {
+  position: absolute;
+  top: 0.375rem;
+  left: 0.5rem;
+  color: #fff;
+  font: var(--text-xs) var(--font-mono);
+}
+
+.nosignal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  color: rgb(255 255 255 / 0.8);
+  font-size: var(--text-sm);
+}
+
+.nosignal .icon { width: 1.5rem; height: 1.5rem; }
+
+/* ------------------------------------------------------------ process */
+
+.process {
+  container: process / size;
+  width: 100%;
+  height: 100%;
+}
+
+.process-grid {
+  display: grid;
+  height: 100%;
+  column-gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'question' 'deck' 'events';
+}
+
+/* A wide panel: Last events beside the deck, not under it. */
+@container process (min-aspect-ratio: 2/1) {
+  .process-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 24cqw, 24rem);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'question question' 'deck events';
+  }
+}
+
+.question {
+  grid-area: question;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: var(--gap);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.375rem;
+  background: var(--accent-tint);
+}
+
+.q-icon { width: 1.75rem; height: 1.75rem; color: var(--accent); }
+
+.q-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.q-text b { font-size: var(--text-base); }
+.q-answers { display: flex; gap: 0.5rem; }
+
+.events {
+  grid-area: events;
+  margin-top: var(--gap);
+  padding: 0.5rem 0.75rem 0.75rem;
+  border-color: var(--line-strong);
+  border-radius: var(--radius);
+}
+
+@container process (min-aspect-ratio: 2/1) {
+  .events { margin-top: 0; }
+}
+
+/* Last events: newest first, down then across, never a cut row. Beside
+   the deck it is one column. */
+.events-list {
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+  column-gap: 1.5rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(4, 1.375rem);
+}
+
+@container process (max-height: 38.75rem) {
+  .events-list { grid-template-rows: repeat(3, 1.25rem); }
+  .events-list li:nth-child(n + 10) { display: none; }
+}
+
+@container process (min-aspect-ratio: 2/1) {
+  .events-list {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-auto-rows: 1.375rem;
+  }
+}
+
+.events-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.events-list li.warn { color: var(--warn); }
+.events-list time { font: var(--text-xs) var(--font-mono); color: var(--mute); }
+.events-list .text { overflow: hidden; text-overflow: ellipsis; }
+.events-list .icon { width: 0.875rem; height: 0.875rem; }
+
+/* --------------------------------------------------------------- deck */
+
+.deck {
+  container: deck / size;
+  grid-area: deck;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Narrow deck: pick area, gripper and inspect, then the trays in a row,
+   then Home. */
+.deck-grid {
+  display: grid;
+  height: 100%;
+  gap: var(--gap);
+  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  grid-template-areas: 'pick grip insp' 'trays trays trays' 'home home home';
+}
+
+.trays {
+  grid-area: trays;
+  display: grid;
+  gap: var(--gap);
+  min-height: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+/* Wide deck (at least 1.45 times wider than high): the process row, the
+   trays stacked in one column on the right, Home under all of them. */
+@container deck (min-aspect-ratio: 29/20) {
+  .deck-grid {
+    grid-template-columns: 3fr 2fr 2fr 2fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: 'pick grip insp trays' 'home home home home';
+  }
+
+  .trays {
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(0, 1fr);
+    grid-auto-columns: auto;
+  }
+}
+
+[data-tile='pick'] { grid-area: pick; }
+[data-tile='gripper'] { grid-area: grip; }
+[data-tile='inspect'] { grid-area: insp; }
+[data-tile='home'] { grid-area: home; }
+
+/* A tile: title, the drawing filling the middle, the state under it. */
+.tile,
+.home-tile {
+  min-width: 0;
+  min-height: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  text-align: left;
+}
+
+.tile {
+  container: tile / size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.25rem;
+}
+
+/* Active: a frame and a bold state word, never colour alone. */
+.tile.active,
+.home-tile.active {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.tile.alert,
+.home-tile.alert {
+  background: var(--warn-tint);
+  box-shadow: inset 0 0 0 2px var(--warn);
+}
+
+.tile.selected { border-color: var(--ink); }
+
+.t-title {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--mute);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.t-body {
+  position: relative;
+  display: flex;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The drawing area: the drawing fills it. */
+.draw {
+  container: draw / size;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.draw > svg,
+.travel-box > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The count chip: in the drawing's top right corner, beside the drawing
+   in a broad tile, above it in a portrait one. */
+.chip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 4rem;
+  padding: 0.25rem 0.5rem;
+  border: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.chip b {
+  font-size: var(--text-big);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip small { font-size: var(--text-xs); color: var(--mute); }
+
+@container tile (min-aspect-ratio: 8/5) {
+  .chip { position: static; align-self: center; }
+}
+
+@container tile (max-aspect-ratio: 3/4) {
+  .t-body { flex-direction: column-reverse; }
+  .chip { position: static; align-self: flex-end; }
+}
+
+.t-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  color: var(--mute);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.t-state > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.t-state > span:empty { display: none; }
+.t-state .warn { color: var(--warn); }
+.t-state .bad { color: var(--bad); }
+.tile.active .t-state > span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* A small deck: pictures and titles only. */
+@container deck (max-width: 56.25rem) or (max-height: 29.375rem) {
+  .t-state { display: none; }
+  .chip { min-width: 3rem; }
+  .chip b { font-size: var(--text-xl); }
+}
+
+/* Inspect: the camera right above the score, one group as wide as the
+   drawing area allows while both fit its height. */
+.inspect-group {
+  --score-h: 5rem;
+  --cam-ratio: 1.5625;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: clamp(min(100cqw, 10rem),
+    (100cqh - var(--score-h)) * var(--cam-ratio), 100cqw);
+}
+
+.inspect-group .cams { display: block; }
+
+.inspect-group .cams svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--cam-ratio);
+}
+
+.inspect-group .cams svg.cam-tall { display: none; }
+
+/* In a portrait tile the view lines run longer, to use the height. */
+@container tile (max-aspect-ratio: 3/4) {
+  .inspect-group { --cam-ratio: 1; }
+  .inspect-group .cams svg.cam-wide { display: none; }
+  .inspect-group .cams svg.cam-tall { display: block; }
+}
+
+.score {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.score-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.score-num {
+  font: 700 var(--text-xl) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  position: relative;
+  height: 0.625rem;
+  border: 1px solid var(--draw);
+}
+
+.bar .fill {
+  display: block;
+  height: 100%;
+  background: var(--draw-fill);
+}
+
+.bar .limit {
+  position: absolute;
+  top: -0.375rem;
+  bottom: -0.375rem;
+  width: 2px;
+  background: var(--ink);
+}
+
+.score-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--mute);
+  font: var(--text-xs) var(--font-mono);
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+}
+
+.verdict .icon { width: 1.125rem; height: 1.125rem; stroke-width: 2.25; }
+.v-bad { color: var(--bad); }
+
+/* The Home strip: as high as its content. */
+.home-tile {
+  container: home / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.travel-box {
+  container: travel / inline-size;
+  display: block;
+  flex: none;
+  height: 6.5rem;
+  aspect-ratio: 2 / 1;
+}
+
+.home-lines {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 13rem;
+  min-width: 0;
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.home-lines > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-lines .at {
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.home-lines .dev { display: inline-flex; align-items: center; gap: 0.375rem; }
+
+@container home (max-width: 68rem) {
+  .home-lines { width: auto; }
+  .home-lines > span:not(:first-child) { display: none; }
+}
+
+@container deck (max-width: 56.25rem) or (max-height: 29.375rem) {
+  .home-row { gap: 1rem; }
+}
+
+/* The step track: one row; words are never cut. Narrow, it uses short
+   names, then drops the marks, then keeps only the running step's name.
+   Every step's full name, time and device are in its tooltip. */
+.track-box {
+  container: track / inline-size;
+  flex: 1;
+  min-width: 0;
+}
+
+.track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: space-between;
+  column-gap: 0.75rem;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-top: 0.5rem;
+  border-top: 2px solid var(--line);
+  white-space: nowrap;
+}
+
+.step.done { border-top-color: var(--draw); }
+.step.active { border-top-color: var(--accent); }
+.step.upcoming { color: var(--mute); }
+
+.step-name {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  line-height: 1.25rem;
+}
+
+.step.active .step-name { font-weight: 700; }
+.step .icon { width: 1rem; height: 1rem; }
+.step.done .icon { color: var(--ok); }
+.step.active .icon { color: var(--accent); }
+.step .short { display: none; }
+
+.step-time {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.25rem;
+  color: var(--mute);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-note { color: var(--warn); font-size: var(--text-xs); }
+
+@container track (max-width: 60rem) { .step-time .chip-dev { display: none; } }
+
+@container track (max-width: 48rem) {
+  .step .full { display: none; }
+  .step .short { display: inline; }
+}
+
+@container track (max-width: 38rem) {
+  .step:not(.active) .icon { display: none; }
+}
+
+@container track (max-width: 30rem) {
+  .track { grid-auto-columns: minmax(0, 1fr); column-gap: 0.25rem; }
+  .step.active { grid-column: span 3; }
+  .step:not(.active) .short { display: none; }
+  .step-time { display: none; }
+}
+
+@container deck (max-width: 56.25rem) or (max-height: 29.375rem) {
+  .step-time { display: none; }
+}
+
+/* ----------------------------------------------------------- drawings */
+
+.schematic * {
+  vector-effect: non-scaling-stroke;
+}
+
+.sx-line {
+  fill: none;
+  stroke: var(--draw);
+  stroke-width: 1.5;
+}
+
+.sx-soft {
+  fill: var(--soft);
+  stroke: var(--draw);
+  stroke-width: 1.5;
+}
+
+.sx-full {
+  fill: var(--draw-fill);
+  stroke: none;
+}
+
+.sx-ink { stroke: var(--ink); }
+
+.schematic .sx-accent {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+/* The black tape square; a light edge keeps it readable on dark. */
+.sx-tape {
+  fill: var(--tape);
+  stroke: var(--tape-edge);
+  stroke-width: 1.5;
+}
+
+/* A brick's outline: a darker shade of its own colour, or a lighter one
+   in dark mode, for 3:1 against the tile. A stud ring is judged against
+   its own brick: the drawing sets --stud per colour. */
+.brick,
+.stud { stroke-width: 1.5; }
+
+.brick { stroke: color-mix(in oklab, var(--brick) 50%, #000); }
+.stud { stroke: var(--stud, color-mix(in oklab, var(--brick) 50%, #000)); }
+[data-theme='dark'] .brick {
+  stroke: color-mix(in oklab, var(--brick) 45%, #fff);
+}
+
+[data-theme='dark'] .stud {
+  stroke: var(--stud, color-mix(in oklab, var(--brick) 45%, #fff));
+}
+
+/* Below this size a drawing keeps its silhouette and drops the fine
+   detail (studs, lens glints) instead of shrinking it into noise. */
+@container draw (max-width: 8rem) or (max-height: 8rem) {
+  .detail { display: none; }
+}
+
+.aim {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.lens-glint { fill: var(--soft); }
+
+/* An AprilTag is printed black on white, in either theme; on a dark tile
+   it keeps a light edge. */
+.tag-outer { fill: #111114; }
+.tag-inner { fill: #ffffff; }
+[data-theme='dark'] .tag-edge { stroke: var(--tape-edge); stroke-width: 1.5; }
+
+.tag-label {
+  fill: var(--ink);
+  font: 600 9px var(--font-sans);
+}
+
+.spot-label {
+  fill: var(--mute);
+  font: 9px var(--font-sans);
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* The travel box has its own card-coloured ground, so a label's halo
+   matches what is around it on an active or alerted tile too. */
+.travel-bg {
+  fill: var(--card);
+  stroke: var(--draw);
+  stroke-width: 1.5;
+}
+
+@container travel (max-width: 12rem) {
+  .spot-label { display: none; }
+}
+
+/* Arm links: flat white capsules with an outline, as wide as a link in
+   the drawing's own units. */
+.capsule,
+.capsule-edge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: none;
+}
+
+.capsule { stroke: var(--soft); stroke-width: 9; }
+.capsule-edge { stroke: var(--draw); stroke-width: 12; }
+
+.arm-dot {
+  fill: var(--accent);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+
+/* -------------------------------------------------------------- tables */
+
+.table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.table.alarms { min-width: 36rem; }
+.table.compare { min-width: 40rem; }
+
+.table th {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--mute);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.table td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.table tr.solved { color: var(--mute); }
+.table .mono { font-family: var(--font-mono); }
+.table .strong { font-weight: 600; }
+.prio-cell { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+/* Segmented choice: auto, learned, classical; CPU, GPU, NPU. */
+.seg { display: inline-flex; }
+
+.seg button {
+  height: 2rem;
+  margin-left: -1px;
+  padding: 0 0.625rem;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.seg button:first-child {
+  margin-left: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.seg button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+
+.seg button[aria-checked='true'] {
+  z-index: 1;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* --------------------------------------------------------- performance */
+
+.perf-tiles {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+}
+
+.perf-tile .t {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.perf-tile .v {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.perf-tile .v b {
+  font-size: var(--text-big);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-tile .u { color: var(--mute); font-size: var(--text-sm); }
+
+.perf-tile .s {
+  min-height: 1rem;
+  overflow: hidden;
+  color: var(--mute);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spark {
+  width: 7.5rem;
+  height: 1.75rem;
+  margin-top: 0.25rem;
+}
+
+.spark path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.software { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+
+/* ------------------------------------------------------------- dialogs */
+
+dialog {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--card);
+  color: var(--ink);
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+
+.station-win {
+  width: min(22rem, 90vw);
+}
+
+.station-win[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.win-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.win-head h3 { font-size: var(--text-base); }
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: var(--text-sm);
+}
+
+.row > :last-child { text-align: right; }
+
+.win-part {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: var(--text-sm);
+}
+
+.bind { display: flex; gap: 0.5rem; }
+
+.bind select {
+  flex: 1;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: var(--text-sm);
+}
+
+.attempts { display: flex; flex-direction: column; gap: 0.25rem; }
+
+.attempts span {
+  display: flex;
+  gap: 0.5rem;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.attempts .warn { color: var(--warn); }
+.attempts time { font-family: var(--font-mono); color: var(--mute); }
+
+.big-cam {
+  width: calc(100vw - 4rem);
+  height: calc(100vh - 4rem);
+  padding: 0;
+  overflow: hidden;
+}
+
+.big-cam[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.big-cam .win-head {
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.big-cam img {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--video);
+  object-fit: contain;
+}

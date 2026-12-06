@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shalemaro HMI</title>
+<link rel="icon" href="data:,">
+<script>
+  // The saved theme before the first paint, so the page never flashes.
+  document.documentElement.dataset.theme =
+    localStorage.getItem('shalemaro-hmi-theme') ?? 'light'
+</script>
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+<!-- Icons: Lucide paths (ISC licence), one symbol each. -->
+<svg hidden xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="i-process" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" fill="currentColor"/><rect x="5" y="3" width="5" height="18" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-octagon-x" viewBox="0 0 24 24"><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m15 9-6 6m0-6 6 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4m0 4h.01"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01M8.5 16.429a5 5 0 0 1 7 0M5 12.859a10 10 0 0 1 5.17-2.69M19 12.859a10 10 0 0 0-2.007-1.523M2 8.82a15 15 0 0 1 4.177-2.643M22 8.82a15 15 0 0 0-11.288-3.764M2 2l20 20"/></symbol>
+    <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4M6 12H2m10-6V2m0 20v-4"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M15 3h6v6m0-6-7 7M3 21l7-7m-1 7H3v-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+    <symbol id="i-video-off" viewBox="0 0 24 24"><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M2 2l20 20"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></symbol>
+    <symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5m0 4h.01"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="m18 14 4 4-4 4m0-20 4 4-4 4M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22M2 6h1.972a4 4 0 0 1 3.6 2.2M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <header class="status">
+    <div class="logo">shalemaro</div>
+    <div class="group g-machine">
+      <span class="lbl">Machine</span>
+      <span class="val" data-f="machine"></span>
+      <span class="sub" data-f="machine-sub">Waiting for the server</span>
+    </div>
+    <div class="group g-mode fold">
+      <span class="lbl">Mode</span>
+      <span class="val" data-f="mode">-</span>
+      <span class="sub" data-f="mode-sub"></span>
+    </div>
+    <div class="group g-block fold">
+      <span class="lbl">Block</span>
+      <span class="val" data-f="block">-</span>
+      <span class="sub" data-f="block-sub"></span>
+    </div>
+    <div class="group g-alarms">
+      <span class="lbl">Alarms</span>
+      <span class="val" data-f="alarms">None</span>
+      <span class="sub" data-f="alarms-sub">Nothing needs attention</span>
+    </div>
+    <div class="group g-devices fold-more">
+      <span class="lbl">Devices</span>
+      <span class="val" data-f="devices">-</span>
+      <span class="sub marks" data-f="device-marks"></span>
+    </div>
+    <span class="grow"></span>
+    <div class="tools">
+      <button type="button" class="btn details-btn" popovertarget="details">
+        Details <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <div id="details" popover class="details-pop">
+        <div class="group">
+          <span class="lbl">Mode</span>
+          <span class="val" data-f="mode">-</span>
+          <span class="sub" data-f="mode-sub"></span>
+        </div>
+        <div class="group">
+          <span class="lbl">Block</span>
+          <span class="val" data-f="block">-</span>
+          <span class="sub" data-f="block-sub"></span>
+        </div>
+        <div class="group">
+          <span class="lbl">Devices</span>
+          <span class="val" data-f="devices">-</span>
+          <span class="sub marks" data-f="device-marks"></span>
+        </div>
+      </div>
+      <button type="button" class="icon-btn theme-btn" data-act="theme"
+        aria-label="Switch theme" title="Switch theme">
+        <svg class="icon to-dark" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="icon to-light" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button type="button" class="stop" data-cmd="estop"
+        aria-label="Stop the arm (Escape)" aria-keyshortcuts="Escape"
+        title="Stop the arm (Escape)">
+        <svg class="icon" aria-hidden="true"><use href="#i-square"/></svg> STOP
+      </button>
+    </div>
+  </header>
+
+  <div class="banner" role="alert" hidden>
+    <span data-f="banner-badge"></span>
+    <span class="banner-text">
+      <b data-f="banner-text"></b>
+      <span data-f="banner-action"></span>
+    </span>
+    <button type="button" class="btn" data-act="ack-banner">OK, seen</button>
+    <button type="button" class="btn ghost" data-act="view" data-view="alarms">
+      All alarms
+    </button>
+  </div>
+
+  <div class="body">
+    <nav class="rail" aria-label="Views">
+      <button type="button" data-act="view" data-view="process"
+        aria-current="page">
+        <svg class="icon" aria-hidden="true"><use href="#i-process"/></svg>
+        Process
+      </button>
+      <button type="button" data-act="view" data-view="performance">
+        <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg>
+        Performance
+      </button>
+      <button type="button" data-act="view" data-view="alarms">
+        <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
+        Alarms <span class="rail-count" data-f="rail-alarms" hidden></span>
+      </button>
+    </nav>
+
+    <div class="work">
+      <div class="work-grid">
+        <main class="main" data-view="process">
+          <section class="view view-process" aria-label="Process">
+            <div class="process">
+              <div class="process-grid">
+                <div class="question" role="alert" hidden>
+                  <svg class="icon q-icon" aria-hidden="true"><use href="#i-circle-help"/></svg>
+                  <span class="q-text">
+                    <b data-f="q-text"></b>
+                    <span data-f="q-sub"></span>
+                  </span>
+                  <span class="q-answers" data-f="q-answers"></span>
+                </div>
+
+                <div class="deck">
+                  <div class="deck-grid">
+                    <button type="button" class="tile" data-tile="pick"
+                      hidden>
+                      <span class="t-title">Pick area</span>
+                      <span class="t-body">
+                        <span class="draw" data-t="draw"></span>
+                        <span class="chip"><b data-t="chip">0</b>
+                          <small>left</small></span>
+                      </span>
+                      <span class="t-state" data-t="state"></span>
+                    </button>
+                    <button type="button" class="tile" data-tile="gripper"
+                      hidden>
+                      <span class="t-title">Gripper</span>
+                      <span class="t-body">
+                        <span class="draw" data-t="draw"></span>
+                        <span class="chip" data-t="chip-box" hidden>
+                          <b data-t="chip">0</b><small>block</small></span>
+                      </span>
+                      <span class="t-state" data-t="state"></span>
+                    </button>
+                    <button type="button" class="tile" data-tile="inspect"
+                      hidden>
+                      <span class="t-title">Inspect</span>
+                      <span class="t-body">
+                        <span class="draw">
+                          <span class="inspect-group">
+                            <span class="cams" data-t="draw"></span>
+                            <span class="score" data-t="score"></span>
+                          </span>
+                        </span>
+                      </span>
+                      <span class="t-state" data-t="state"></span>
+                    </button>
+                    <div class="trays" data-f="trays"></div>
+                    <button type="button" class="home-tile" data-tile="home"
+                      hidden>
+                      <span class="t-title">Home and arm</span>
+                      <span class="home-row">
+                        <span class="travel-box" data-t="draw"></span>
+                        <span class="home-lines" data-t="state"></span>
+                        <span class="track-box">
+                          <span class="track" role="list"
+                            aria-label="Cycle steps" data-t="track"></span>
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <section class="card events">
+                  <header class="card-head">
+                    <h2 class="small-title">Last events</h2>
+                    <button type="button" class="link-btn" data-act="events-all"
+                      aria-pressed="false">All</button>
+                  </header>
+                  <ol class="events-list" data-f="events"></ol>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <section class="view view-performance" aria-label="Performance">
+            <p class="mute" data-f="perf-wait">Waiting for metrics</p>
+            <div class="perf-tiles" data-f="perf-tiles"></div>
+            <section class="card">
+              <h2 class="card-title">Compare devices</h2>
+              <div class="table-scroll">
+                <table class="table compare">
+                  <thead><tr><th>Model</th><th>CPU p50 / p95</th>
+                    <th>GPU p50 / p95</th><th>NPU p50 / p95</th>
+                    <th>Run on</th></tr></thead>
+                  <tbody data-f="compare"></tbody>
+                </table>
+              </div>
+              <p class="mute small" data-f="compare-why"></p>
+            </section>
+            <p class="software mute small" data-f="software"></p>
+          </section>
+
+          <section class="view view-alarms" aria-label="Alarms">
+            <section class="card">
+              <h2 class="card-title" data-f="alarms-title">
+                Nothing needs attention</h2>
+              <div class="table-scroll">
+                <table class="table alarms">
+                  <thead><tr><th>Priority</th><th>Since</th><th>Source</th>
+                    <th>Alarm</th><th>What to do</th><th>State</th><th></th>
+                  </tr></thead>
+                  <tbody data-f="alarm-rows"></tbody>
+                </table>
+              </div>
+              <p class="mute small">An alarm stays in this list until it is
+                solved and somebody has seen it.</p>
+            </section>
+          </section>
+        </main>
+
+        <footer class="runbar">
+          <button type="button" class="btn" data-cmd="pause" hidden>Pause</button>
+          <span class="state-label" data-f="run-state"></span>
+          <span class="nowrap" data-f="run-block"></span>
+          <span class="progress" role="progressbar" aria-valuemin="0"
+            aria-valuemax="100"><span data-f="run-progress"></span></span>
+          <span class="run-step mute" data-f="run-step"></span>
+          <span class="run-msg mute" data-f="run-msg"></span>
+          <span class="run-kpi mute" data-f="run-kpi"></span>
+          <button type="button" class="btn ghost" data-act="view"
+            data-view="process" data-show-process hidden>Show process</button>
+          <button type="button" class="btn primary" data-cmd="resume" hidden>Resume</button>
+          <button type="button" class="btn primary" data-cmd="start" hidden>Start auto</button>
+          <button type="button" class="btn" data-cmd="step" hidden>One cycle</button>
+          <button type="button" class="btn" data-cmd="stop" hidden>Stop cycle</button>
+          <button type="button" class="btn" data-cmd="reset" hidden>Reset</button>
+        </footer>
+
+        <aside class="cams-col" aria-label="Cameras">
+          <div class="cam-tabs" role="tablist" aria-label="Camera">
+            <button type="button" role="tab" data-act="focus-tab"
+              data-cam="overhead">Overhead</button>
+            <button type="button" role="tab" data-act="focus-tab"
+              data-cam="inspect">Inspect</button>
+            <button type="button" role="tab" data-act="focus-tab"
+              data-cam="gripper">Gripper</button>
+          </div>
+          <section class="cam" data-cam="overhead"></section>
+          <section class="cam" data-cam="inspect"></section>
+          <section class="cam" data-cam="gripper"></section>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<dialog class="station-win" id="station" aria-labelledby="st-title">
+  <header class="win-head">
+    <h3 id="st-title" data-s="title"></h3>
+    <button type="button" class="icon-btn" data-act="close" aria-label="Close"
+      title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="row"><span class="mute">Pose</span><span data-s="pose"></span></div>
+  <div class="row"><span class="mute">Found by</span><span data-s="locator"></span></div>
+  <div class="win-part" data-s="tag-box">
+    <div class="row"><span class="mute">Tag</span><span data-s="tag"></span></div>
+    <div class="bind">
+      <select data-s="role" aria-label="Role for this tag">
+        <option value="good_tray">Good tray</option>
+        <option value="bad_tray">Bad tray</option>
+        <option value="defect_tray">Defect tray</option>
+      </select>
+      <button type="button" class="btn" data-act="bind">Bind</button>
+    </div>
+    <small class="mute" data-s="bind-why"></small>
+  </div>
+  <div class="win-part" data-s="strategy-box">
+    <span class="mute" data-s="strategy-label"></span>
+    <div class="seg" role="radiogroup" data-s="modes">
+      <button type="button" role="radio" data-mode="auto">Auto</button>
+      <button type="button" role="radio" data-mode="learned_only">Learned</button>
+      <button type="button" role="radio" data-mode="classical_only">Classical</button>
+    </div>
+    <small class="mute" data-s="strategy-why"></small>
+  </div>
+  <div class="win-part">
+    <span class="mute">Last attempts</span>
+    <div class="attempts" data-s="attempts"></div>
+  </div>
+  <button type="button" class="btn" data-act="show-camera">
+    <svg class="icon" aria-hidden="true"><use href="#i-video"/></svg> Show camera
+  </button>
+</dialog>
+
+<dialog class="big-cam" id="big-cam" aria-labelledby="big-title">
+  <header class="win-head">
+    <h3 id="big-title"></h3>
+    <button type="button" class="icon-btn" data-act="close" aria-label="Close"
+      title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <img alt="">
+</dialog>
+</body>
+</html>

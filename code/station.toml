@@ -5,7 +5,8 @@
 
 [cell]
 tag_family = "tag36h11"
-tag_size_m = 0.0475   # printed size, about 47.5 mm: measure with a ruler
+tag_size_m = 0.040    # black square of every tag; depth at the plate
+                      # tags gave 38 mm (6 Dec): 47.5 was the sticker
 
 [[station]]
 id = "pick_area"
@@ -74,15 +75,15 @@ camera = "overhead"
 [cameras.overhead]
 serial = "243622060230"
 
-# Read the real values with `rs-enumerate-devices -c` while the camera is
-# free. Without this table the nominal D415 640x480 values are used.
-# [cameras.overhead.intrinsics]
-# fx = 613.0
-# fy = 613.0
-# cx = 320.0
-# cy = 240.0
-# width = 640
-# height = 480
+# The camera's own colour intrinsics (pyrealsense2 stream profile, no
+# streaming needed). Without this table the nominal D415 values are used.
+[cameras.overhead.intrinsics]   # D415 243622060230, read 6 Dec, no distortion
+fx = 607.045
+fy = 605.953
+cx = 312.78
+cy = 233.911
+width = 640
+height = 480
 
 [pick_area]
 # The black tape square defines world: origin at the interior corner
@@ -101,15 +102,17 @@ depth_reference = "depth/extraction/tape-reference.npz"
 
 [calibration]
 # The tag on the gripper, for hand-eye and the live gripper pose. Without
-# it, hand-eye touches the 4 tape corners. Id 20 sits on the back of the
-# wrist, below the gripper camera, printed like the plates (tag_size_m).
+# it, hand-eye touches the 4 tape corners. Id 20 sits on the side of the
+# moving jaw, the same 40 mm square as the plates. Solve with
+# python -m shalemaro.perception.handeye_tag (recorded episodes).
 gripper_tag = 20
+gripper_tag_link = "moving_jaw_so101_v1_link"
 
 [studio]            # the Studio runtime session the HMI holds during a run
 host = "localhost:7860"
 project = "erh-2026"
 environment = "shalemaro-data"
-pick_model = "SmolVLA-h100gpu"   # learned pick; remove for IK only
+pick_model = "ACT"   # learned pick (smolvla-ft, SmolVLA-h100gpu); remove for IK
 pick_task = "pick up the lego brick"
 pick_device = "GPU"              # CPU | GPU | NPU
 backend = "openvino"
@@ -214,3 +217,6 @@ model = "patchcore" # patchcore | anomalydino
 # default_brick = "red_short"   # model for an unknown brick; unset = fault
 min_confidence = 0.5
 isolate = false     # grey background and reframing like the dataset crops
+# backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
+# fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
+# fusion_stream = "inspection"
