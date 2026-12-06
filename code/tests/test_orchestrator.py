@@ -18,7 +18,14 @@ from shalemaro.contracts import (
 from shalemaro.detect.result import BAD, GOOD, DefectResult
 from shalemaro.fsm import Mode, RunState, Step
 from shalemaro.orchestrator import CycleRecord, Orchestrator, Survey
-from shalemaro.skills import DONE, FakeSkill, failed
+from shalemaro.skills import (
+    DONE,
+    GRASPED,
+    HANDOVER,
+    FakeSkill,
+    Handover,
+    failed,
+)
 
 GOOD_TAG = 1
 BAD_TAG = 2
@@ -268,6 +275,82 @@ def test_timeout_fails_a_skill() -> None:
     rig.run()
     assert rig.pick.cancels == 1
     assert rig.pick_ik.starts == 1
+
+
+def learned_pick_running(orch: Orchestrator) -> bool:
+    current = orch.supervisor.current
+    return current is not None and current.name == "act_pick"
+
+
+def test_take_over_mid_pick_completes_the_cycle() -> None:
+    rig = make_rig()
+    rig.pick.ticks = MAX_TICKS
+    rig.orch.command("step")
+    rig.run(until=learned_pick_running)
+    assert rig.orch.command("take_over") == (True, "")
+    # The fallback starts at once, not on the next tick.
+    assert rig.pick.cancels == 1
+    assert rig.pick_ik.starts == 1
+    assert rig.orch.supervisor.current is rig.pick_ik
+    rig.run()
+    assert rig.orch.run_state is RunState.IDLE
+    assert len(rig.cycles) == 1
+    assert rig.cycles[0].fallbacks == 1
+    assert rig.cycles[0].pick_strategy == Strategy.IK.value
+    fallbacks = [e for e in rig.orch.events if e.kind == "fallback"]
+    assert fallbacks[-1].reason is FailReason.TAKE_OVER
+    assert "falling back to ik_pick" in fallbacks[-1].text
+
+
+def test_take_over_hands_over_status_and_grasp() -> None:
+    rig = make_rig()
+    rig.pick.ticks = MAX_TICKS
+    rig.orch.supervisor.grasp_probe = lambda: True
+    rig.orch.command("step")
+    rig.run(until=learned_pick_running)
+    rig.orch.command("take_over")
+    extras = rig.pick_ik.last_ctx.extras
+    assert extras[GRASPED] is True
+    handover: Handover = extras[HANDOVER]
+    assert handover.skill == "act_pick"
+    assert handover.status.reason is FailReason.TAKE_OVER
+    assert handover.grasped is True
+
+
+def test_take_over_refused_without_a_learned_skill() -> None:
+    rig = make_rig()
+    ok, why = rig.orch.command("take_over")
+    assert not ok and why
+    rig.pick.ticks = MAX_TICKS
+    rig.pick_ik.ticks = MAX_TICKS
+    rig.orch.command("step")
+    rig.run(until=learned_pick_running)
+    assert rig.orch.command("take_over")[0]
+    # IK drives now: nothing left to take over.
+    ok, why = rig.orch.command("take_over")
+    assert not ok and why
+    assert rig.pick_ik.starts == 1
+
+
+def test_monitor_hands_the_step_to_ik_in_the_same_tick() -> None:
+    rig = make_rig()
+    rig.pick.ticks = MAX_TICKS
+
+    def near_limit(ctx, skill, elapsed):  # noqa: ANN001, ANN202
+        if skill.strategy is Strategy.LEARNED:
+            return FailReason.JOINT_LIMIT
+        return None
+
+    rig.orch.supervisor.monitors.append(near_limit)
+    rig.orch.command("step")
+    rig.run(until=lambda o: rig.pick.starts == 1)
+    rig.orch.tick()
+    assert rig.pick.cancels == 1
+    assert rig.orch.supervisor.current is rig.pick_ik
+    rig.run()
+    assert rig.cycles[0].fallbacks == 1
+    fallbacks = [e for e in rig.orch.events if e.kind == "fallback"]
+    assert fallbacks[-1].reason is FailReason.JOINT_LIMIT
 
 
 def test_missed_grasps_resurvey_then_hold() -> None:

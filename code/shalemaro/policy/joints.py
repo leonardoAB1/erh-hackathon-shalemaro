@@ -137,6 +137,13 @@ class GripperSettings:
     """Commanded to grasp; the block stops the jaws before it."""
     empty: float = 3.0
     """Closed past this means nothing is in the jaws."""
+    held_max: float = 30.0
+    """A reading between ``empty`` and this means a block is in the jaws,
+    for a takeover; wider is open."""
+
+    def holds(self, value: float) -> bool:
+        """Whether a gripper reading looks like a block in the jaws."""
+        return self.empty < value < self.held_max
 
     @classmethod
     def from_config(cls, data: Mapping) -> "GripperSettings":
@@ -146,6 +153,7 @@ class GripperSettings:
             open=section.get("open", default.open),
             close=section.get("close", default.close),
             empty=section.get("empty", default.empty),
+            held_max=section.get("held_max", default.held_max),
         )
 
 

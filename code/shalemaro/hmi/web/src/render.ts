@@ -8,7 +8,7 @@ import {
 import {
   arm, camera, gripper, icon, pickArea, scoreBar, tray,
 } from './drawings'
-import { allowed, STEP_WORDS } from './fsm'
+import { allowed, MOTION_STEPS, STEP_WORDS } from './fsm'
 import { deviceChip, ne107, prioBadge, stateLabel } from './marks'
 import {
   activeView, age, armStation, clock, cycleRows, deviation, escapeHtml,
@@ -137,6 +137,17 @@ function renderQuestion(snapshot: Snapshot): void {
 
 // ------------------------------------------------------------- run bar
 
+/** A learned skill moves the arm now, so IK can take over. */
+function learnedDrives(snapshot: Snapshot | null): boolean {
+  const step = snapshot?.step
+  if (!snapshot || !step || !allowed('take_over', snapshot.run_state)) {
+    return false
+  }
+  if (!MOTION_STEPS.includes(step)) return false
+  const view = snapshot.steps.find((s) => s.step === step)
+  return view?.status === 'active' && view.strategy === 'learned'
+}
+
 function renderRunBar(snapshot: Snapshot | null, now: number): void {
   const run = snapshot?.run_state
   for (const command of RUN_BUTTONS) {
@@ -144,6 +155,7 @@ function renderRunBar(snapshot: Snapshot | null, now: number): void {
       setHidden(el, !allowed(command, run))
     }
   }
+  setHidden($('.runbar [data-cmd="take_over"]'), !learnedDrives(snapshot))
   setHidden($('.runbar [data-show-process]'), state.view === 'process')
   fieldHtml('run-state', stateLabel(run, !connected(now)))
   if (!snapshot) return

@@ -182,11 +182,14 @@ sign = 1
 trim_rad = 0.0
 
 # Gripper commands in robot units (0 closed, 100 open). empty: a grasp
-# that closes below it holds nothing. Check on the station.
+# that closes below it holds nothing. held_max: a reading between empty
+# and it counts as a block in the jaws when IK takes over. Check on the
+# station.
 [arm.gripper]
 open = 40.0
 close = 0.0
 empty = 3.0
+held_max = 30.0
 
 # Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
 # the station (scripts/teach.sh --name home) and the

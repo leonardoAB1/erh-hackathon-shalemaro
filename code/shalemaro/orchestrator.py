@@ -406,6 +406,12 @@ class Orchestrator:
             return False, f"{model} cannot run on {device}"
         return True, ""
 
+    def _cmd_take_over(self) -> tuple[bool, str] | None:
+        """Hand the running motion step to its fallback now."""
+        if not self._motion or not self.supervisor.take_over(self.clock()):
+            return False, WHY_NOT[Command.TAKE_OVER]
+        return None
+
     def _cmd_bind_tag(
         self, tag: int, role: str, defect_type: str | None = None
     ) -> tuple[bool, str] | None:

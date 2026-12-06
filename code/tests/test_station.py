@@ -4,11 +4,14 @@ from shalemaro.config import load
 from shalemaro.contracts import FailReason, Strategy
 from shalemaro.fsm import RunState, Step
 from shalemaro.orchestrator import Orchestrator, Survey
+from shalemaro.policy.fake_arm import FakeArm
+from shalemaro.policy.joints import GripperSettings
 from shalemaro.skills import DONE, FakeSkill
 from shalemaro.station import (
     StationCell,
     StudioSettings,
     UnavailableSkill,
+    grasp_probe,
     paste_crop,
 )
 
@@ -158,3 +161,14 @@ def test_reset_reconnects_only_a_closed_session() -> None:
     station.session.connected = False
     station.reset()
     assert calls == ["reconnect"]
+
+
+def test_grasp_probe_reads_the_jaws() -> None:
+    arm = FakeArm()
+    probe = grasp_probe(arm, GripperSettings(open=40.0, empty=3.0))
+    arm.joints["gripper.pos"] = 15.0
+    assert probe() is True
+    arm.joints["gripper.pos"] = 1.0
+    assert probe() is False
+    arm.joints["gripper.pos"] = 40.0
+    assert probe() is False
