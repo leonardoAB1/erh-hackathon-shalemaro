@@ -49,10 +49,66 @@ main {
 }
 
 .cover {
+  justify-content: flex-start;
+}
+
+.cover-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.team-name {
+  color: var(--lime);
+  font-size: 1.8cqw;
+  font-weight: bold;
+}
+
+.cover-content {
   display: grid;
-  grid-template-columns: 1.45fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: center;
-  gap: 6%;
+  gap: 5%;
+  flex: 1;
+}
+
+.cover-copy {
+  display: grid;
+  gap: 1rem;
+}
+
+.cover-art { position: relative; }
+
+.cover-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.brick {
+  position: absolute;
+  left: 1%;
+  bottom: 3%;
+  width: 26%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10%;
+  align-content: center;
+  padding: 3.4%;
+  aspect-ratio: 1.45;
+  border-radius: 11%;
+  background: var(--lime);
+  box-shadow: 0 .6cqw 0 #829b35;
+  transform: rotate(-12deg);
+}
+
+.brick i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: .1cqw solid #778f2f;
+  background: #e6fa9b;
+  box-shadow: 0 .16cqw 0 #91a83b;
 }
 
 h1, h2, h3, p { margin: 0; }
@@ -63,7 +119,9 @@ h1, h2 {
   line-height: 1.02;
 }
 
-h1 { font-size: 7cqw; }
+h1 {
+  font-size: 6.2cqw;
+}
 h2 { font-size: 5.1cqw; }
 h3 { font-size: 3cqw; }
 
@@ -74,54 +132,60 @@ p {
 
 .lead { margin-top: .75em; }
 
-.eyebrow, .event, .note { font-size: 1.8cqw; }
+.event, .note { font-size: 1.8cqw; }
+.event { text-align: right; }
 
-.eyebrow {
-  color: var(--lime);
-  font-weight: bold;
-  margin-bottom: 1.5em;
+.note {
+  margin-top: 2em;
+  color: var(--muted);
 }
 
-.event, .note { margin-top: 2em; }
-
-.note { color: var(--muted); }
-
-.brick {
+.challenges {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10%;
-  align-content: center;
-  padding: 13%;
-  aspect-ratio: 1.45;
-  border-radius: 11%;
-  background: var(--lime);
-  box-shadow: 0 1.8cqw 0 #829b35;
-  transform: rotate(-12deg);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6%;
+  margin-top: 2.7cqw;
 }
 
-.brick i {
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: .24cqw solid #778f2f;
-  background: #e6fa9b;
-  box-shadow: 0 .45cqw 0 #91a83b;
+.challenges > div {
+  display: flex;
+  flex-direction: column;
 }
 
-.steps {
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4%;
-  margin: 5cqw 0 0;
-  padding: 0;
+.challenges p {
+  margin: .55em 0 .8em;
+  font-size: 2.05cqw;
+  line-height: 1.4;
 }
 
-.steps li {
-  border-top: .38cqw solid var(--accent);
-  padding-top: 1.4cqw;
+.challenges img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: auto;
 }
 
-.steps p { margin-top: .55em; }
+.cycle-diagram {
+  margin-top: 2.5cqw;
+  overflow-x: auto;
+}
+
+.cycle-diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cycle-end {
+  margin-top: 1.5em;
+  padding: .6em .85em;
+  border: 1px solid #d4c5e4;
+  border-radius: .25rem;
+  background: #eee6f6;
+  font-size: 2cqw;
+}
+
+.cycle-end + .note { margin-top: .65em; }
 
 .bars {
   display: grid;
@@ -157,13 +221,22 @@ p {
     padding: 8%;
   }
 
-  .cover { grid-template-columns: 1fr; gap: 2rem; }
-  .brick { width: 45%; margin: 0 5% 1rem; }
+  .cover-content {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+    margin-top: 2rem;
+  }
+  .cover-art { width: min(90%, 20rem); justify-self: center; }
+
   h1 { font-size: 11cqw; }
   h2 { font-size: 8cqw; }
   h3 { font-size: 1.2rem; }
-  p, .eyebrow, .event, .note, .bar-row { font-size: 1rem; }
-  .steps { grid-template-columns: 1fr; gap: 1rem; }
+  p, .event, .note, .bar-row { font-size: 1rem; }
+  .team-name, .event { font-size: .8rem; }
+  .challenges { grid-template-columns: 1fr; gap: 1rem; }
+  .challenges, .cycle-diagram { margin-top: 1.5rem; }
+  .cycle-diagram img { min-width: 52rem; }
+  .challenges p, .cycle-end { font-size: 1rem; }
   .bar-row { grid-template-columns: 2.5em minmax(0, 1fr) 4em; }
 }
 
