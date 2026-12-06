@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from enum import StrEnum
 from typing import Any
 
+from shalemaro.bench.scorecard import Scorecard
 from shalemaro.fsm import Mode, RunState, Step
 
 SCHEMA_VERSION = 1
@@ -330,6 +331,39 @@ class Metrics:
     models: list[ModelMetric] = field(default_factory=list)
     software: dict[str, str] = field(default_factory=dict)
     """Versions (OpenVINO, Anomalib, Studio) and available devices."""
+    trials: int = 0
+    """Blocks with a known truth behind the rates below."""
+    escape_rate: float | None = None
+    """Share of truly bad blocks the detector called good."""
+    overkill_rate: float | None = None
+    """Share of truly good blocks the detector called bad."""
+    type_accuracy: float | None = None
+    """Share of bad blocks with a known type whose type was named right."""
+    first_grasp_rate: float | None = None
+    """Share of recent cycles that held the block on the first grasp."""
+    accel_share: float | None = None
+    """Share of timed model runs on the GPU or the NPU."""
+    openvino_share: float | None = None
+    """Share of timed model runs with a precision, i.e. OpenVINO IR."""
+    detect_p50_ms: float | None = None
+    """Median time of the inspect step, detector included."""
+    thermal_headroom_c: float | None = None
+    """TjMax minus the CPU package temperature."""
+    scorecard: Scorecard | None = None
+    """The judging criteria scored from the figures above."""
+
+
+@dataclass
+class LastBlock:
+    """The last finished block and the truth the operator gave for it."""
+
+    cycle: int
+    brick: str | None
+    verdict: Verdict | None
+    bowl: str | None
+    """``good`` or ``bad``: the bowl it went to, None when in neither."""
+    truth: str | None = None
+    true_type: str | None = None
 
 
 @dataclass
@@ -425,6 +459,8 @@ class Snapshot:
     metrics: Metrics | None = None
     models: list[ModelView] = field(default_factory=list)
     tests: TestsView = field(default_factory=TestsView)
+    last_block: LastBlock | None = None
+    """The last finished block, for the operator to give its truth."""
     version: int = SCHEMA_VERSION
 
 

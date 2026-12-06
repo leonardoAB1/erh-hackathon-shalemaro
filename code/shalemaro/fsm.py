@@ -62,6 +62,7 @@ class Command(StrEnum):
     RUN_TEST = "run_test"
     RECALIBRATE = "recalibrate"
     INSTALL_CALIBRATION = "install_calibration"
+    SET_TRUTH = "set_truth"
 
 
 ALLOWED: dict[Command, frozenset[RunState]] = {
@@ -90,6 +91,7 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
     Command.RUN_TEST: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.RECALIBRATE: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.INSTALL_CALIBRATION: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.SET_TRUTH: frozenset(RunState),
 }
 """Run states in which each command is accepted."""
 
@@ -111,6 +113,7 @@ WHY_NOT: dict[Command, str] = {
     Command.RUN_TEST: "Stop the run first",
     Command.RECALIBRATE: "Stop the run first",
     Command.INSTALL_CALIBRATION: "Stop the run first",
+    Command.SET_TRUTH: "",
 }
 """Why a command is not available, shown next to the control."""
 

@@ -6,7 +6,8 @@ of its measured KPIs, each KPI scaled between a ``worst`` and a ``target``
 value, times 25. A KPI without data is reported as not measured and does
 not count, so a criterion with no data has no score rather than zero.
 
-Targets come from ``documentation/kpis.md``; change them here.
+Targets are listed in ``documentation/architecture.md``; change them here
+and there.
 """
 
 from collections.abc import Mapping
@@ -50,7 +51,7 @@ TARGETS: tuple[Target, ...] = (
     Target("cycle_p50_s", "Cycle time p50", TASK, "s", 20.0, 60.0),
     Target("first_grasp_pct", "First-try grasp", TASK, "%", 90.0, 40.0),
     Target("type_acc_pct", "Defect type accuracy", TASK, "%", 90.0, 25.0),
-    Target("accel_share_pct", "Steps on GPU/NPU", INTEL, "%", 100.0, 0.0),
+    Target("accel_share_pct", "Models on GPU/NPU", INTEL, "%", 100.0, 0.0),
     Target("npu_busy_pct", "NPU in use", INTEL, "%", 20.0, 0.0),
     Target("openvino_share_pct", "Models on OpenVINO", INTEL, "%", 100.0, 0.0),
     Target(
@@ -63,7 +64,7 @@ TARGETS: tuple[Target, ...] = (
     Target(
         "thermal_headroom_c", "Thermal headroom", EFFICIENCY, "°C", 30.0, 0.0
     ),
-    Target("throughput_bpm", "Throughput", CREATIVITY, "blocks/min", 3.0, 0.5),
+    Target("throughput_bpm", "Throughput", CREATIVITY, "/min", 3.0, 0.5),
     Target("episodes", "Demonstrations recorded", CREATIVITY, "", 50.0, 0.0),
     Target("models_trained", "Models trained", CREATIVITY, "", 4.0, 0.0),
 )
