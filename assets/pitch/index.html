@@ -16,6 +16,7 @@
     <a href="#place">Placing</a>
     <a href="#motion">Motion</a>
     <a href="#runtime">Runtime</a>
+    <a href="#optim">Optimisations</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -270,6 +271,38 @@
         Inference only, measured on the Core Ultra X9 388H with OpenVINO
         (documentation/architecture.md).
       </p>
+    </section>
+
+    <section class="slide" id="optim" aria-labelledby="optim-title">
+      <h2 id="optim-title">What made it work</h2>
+      <div class="optim">
+        <div class="box">
+          <h3>Training</h3>
+          <ul>
+            <li><strong>bf16 mixed:</strong> fp32 range, half the memory;
+              fp16 overflows, fp32 is slower</li>
+            <li><strong>Fine-tune, don't restart:</strong> from the last
+              model, vision encoder frozen</li>
+            <li><strong>Colour-only augmentation:</strong> cameras are
+              fixed, flips would break actions</li>
+            <li><strong>Keep the best by action error,</strong> not loss
+              (our Studio PR)</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Inference</h3>
+          <ul>
+            <li><strong>No start noise:</strong> leftover noise made the
+              arm shake, now smooth</li>
+            <li><strong>Async chunks at 30 Hz:</strong> next chunk asked
+              halfway, the arm never waits</li>
+            <li><strong>OpenVINO on the GPU:</strong> 78 ms instead of
+              2 s on the CPU</li>
+            <li><strong>Start from the rest pose:</strong> the same pose
+              as every demo</li>
+          </ul>
+        </div>
+      </div>
     </section>
 
     <section class="slide closing" id="conclusion"

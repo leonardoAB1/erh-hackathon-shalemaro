@@ -369,6 +369,30 @@ p {
   font-size: 1.5cqw;
 }
 
+.optim {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4%;
+  margin-top: 3cqw;
+}
+
+.box {
+  padding: 2.2cqw 2.5cqw;
+  border: 1px solid #c9d2c2;
+  border-top: .5cqw solid var(--accent);
+  border-radius: .4rem;
+  background: #eef1e8;
+}
+
+.box ul {
+  display: grid;
+  gap: .8em;
+  margin: 1em 0 0;
+  padding-left: 1.1em;
+  font-size: 1.9cqw;
+  line-height: 1.3;
+}
+
 .closing h2 { max-width: 14em; }
 .closing .note { color: var(--lime); }
 
@@ -395,7 +419,7 @@ p {
   .cycle-diagram > img, .cycle-overlay-diagram { min-width: 52rem; }
   .challenges p, .cycle-end { font-size: 1rem; }
   .bar-row { grid-template-columns: 2.5em minmax(0, 1fr) 4em; }
-  .place, .motion, .stats, .facts-row { grid-template-columns: 1fr; }
+  .optim, .place, .motion, .stats, .facts-row { grid-template-columns: 1fr; }
   .steps, .facts, .takeaway, .source { font-size: 1rem; }
 }
 

@@ -1,11 +1,12 @@
 # Shalemaro pitch
 
-The nine slides introduce the picking task and edge deployment goal,
+The ten slides introduce the picking task and edge deployment goal,
 explain the adaptability and safety challenges and the sorting loop,
 highlight object detection, VLA and Anomalib, show data collection in
 Studio and cloud training, show how calibration and IK
 place the brick in its bin with minimum-jerk motion, compare inference time
-per device, and close with the live demo.
+per device, list the training and inference optimisations, and close
+with the live demo.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
