@@ -14,7 +14,8 @@ export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
   | 'bind_tag' | 'take_over' | 'run_test' | 'recalibrate'
-  | 'install_calibration' | 'set_truth' | 'save_pose'
+  | 'install_calibration' | 'set_truth' | 'save_pose' | 'use_best'
+  | 'reset_scores' | 'set_market'
 
 export interface Pose {
   frame: string
@@ -130,6 +131,10 @@ export interface ModelCandidate {
   /** studio, openvino, fusion or ik (classical, no model). */
   kind: string
   device: string
+  /** Scoreboard: finished attempts, successes, mean time of successes. */
+  tries?: number
+  wins?: number
+  mean_s?: number | null
 }
 
 export interface ModelView {
@@ -217,6 +222,8 @@ export interface Snapshot {
   devices: DeviceHealth[]
   metrics: Metrics | null
   models: ModelView[]
+  /** The market switches models between blocks. */
+  market?: boolean
   tests: TestsView
   /** What the blocks now in the pick area are, as trials.csv logs them;
    * null when unknown. */

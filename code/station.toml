@@ -275,6 +275,10 @@ home = "auto"
 [supervisor]
 fallback_after = 3
 
+[monitors]          # no joint motion this long is a stall
+stall_window_s_classical = 3.0
+stall_window_s_learned = 6.0   # Studio pauses between action chunks
+
 # The follower arm for the classical skills (policy/joints.py, ik_skill.py).
 # unit is Studio's robot setting: normalized (body -100..100, gripper
 # 0..100) or degrees. range_min and range_max are the follower's

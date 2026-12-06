@@ -249,7 +249,7 @@ def create_app(
                 metrics = await asyncio.to_thread(metrics_source.read)
                 registry = orchestrator.registry
                 if registry is not None:
-                    finish(metrics, registry.views())
+                    finish(metrics, registry.views(orchestrator.scoreboard))
             except Exception as error:  # noqa: BLE001 - keep the HMI up
                 print(f"metrics: {error}")
                 metrics = state["metrics"]

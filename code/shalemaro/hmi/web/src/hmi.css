@@ -785,17 +785,24 @@ button:disabled {
   height: 100%;
   column-gap: var(--gap);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'question' 'deck' 'events';
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'question' 'deck' 'models' 'events';
 }
 
-/* A wide panel: Last events beside the deck, not under it. */
+/* A wide panel: Last events beside the deck and the models, not under. */
 @container process (min-aspect-ratio: 2/1) {
   .process-grid {
     grid-template-columns: minmax(0, 1fr) clamp(16rem, 24cqw, 24rem);
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: 'question question' 'deck events';
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'question question' 'deck events' 'models events';
   }
+}
+
+/* The Models card under the machine view. */
+.models-dock {
+  grid-area: models;
+  margin-top: var(--gap);
+  padding: 0.5rem 0.75rem;
 }
 
 .question {

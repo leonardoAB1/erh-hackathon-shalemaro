@@ -57,6 +57,11 @@ class Rules:
     """Send a bad block to the tray of its defect type, if there is one."""
 
 
+DEFAULT_STALL_S_CLASSICAL = 3.0
+DEFAULT_STALL_S_LEARNED = 6.0
+"""Learned policies pause while Studio loads the next action chunk."""
+
+
 @dataclass
 class CellConfig:
     stations: list[Station]
@@ -64,6 +69,9 @@ class CellConfig:
     timeouts_s: dict[Step, float] = field(default_factory=dict)
     strategy_modes: dict[Step, StrategyMode] = field(default_factory=dict)
     fallback_after: int = DEFAULT_FALLBACK_AFTER
+    stall_window_s_classical: float = DEFAULT_STALL_S_CLASSICAL
+    stall_window_s_learned: float = DEFAULT_STALL_S_LEARNED
+    """No joint motion this long is a stall (``[monitors]``)."""
     tag_family: str = "tag36h11"
     tag_size_m: float = DEFAULT_TAG_SIZE_M
     models: dict[Task, list[ModelSpec]] = field(default_factory=dict)
@@ -134,6 +142,16 @@ def parse(data: dict) -> CellConfig:
         fallback_after=int(
             data.get("supervisor", {}).get(
                 "fallback_after", DEFAULT_FALLBACK_AFTER
+            )
+        ),
+        stall_window_s_classical=float(
+            data.get("monitors", {}).get(
+                "stall_window_s_classical", DEFAULT_STALL_S_CLASSICAL
+            )
+        ),
+        stall_window_s_learned=float(
+            data.get("monitors", {}).get(
+                "stall_window_s_learned", DEFAULT_STALL_S_LEARNED
             )
         ),
         tag_family=cell.get("tag_family", "tag36h11"),

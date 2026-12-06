@@ -296,6 +296,11 @@ class ModelCandidate:
     kind: str
     """studio, openvino, fusion or ik (classical, no model)."""
     device: str
+    tries: int = 0
+    """Scoreboard (``bench.scoreboard``): finished attempts of this model."""
+    wins: int = 0
+    mean_s: float | None = None
+    """Mean time of the successful attempts."""
 
 
 @dataclass
@@ -445,6 +450,8 @@ class Snapshot:
     devices: list[DeviceHealth] = field(default_factory=list)
     metrics: Metrics | None = None
     models: list[ModelView] = field(default_factory=list)
+    market: bool = False
+    """Whether the market switches models between blocks."""
     tests: TestsView = field(default_factory=TestsView)
     truth: str | None = None
     """``good`` or ``bad``: what the blocks now in the pick area are, as

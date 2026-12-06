@@ -217,8 +217,15 @@
                   </div>
                 </div>
 
-                <section class="card">
-                  <h2 class="small-title">Models</h2>
+                <section class="card models-dock">
+                  <header class="card-head">
+                    <h2 class="small-title">Models</h2>
+                    <button type="button" class="link-btn" data-act="market"
+                      aria-pressed="true"
+                      title="Between blocks, switch each task to the model with the best record">Market</button>
+                    <button type="button" class="link-btn"
+                      data-act="reset-scores">Reset scores</button>
+                  </header>
                   <div class="table-scroll">
                     <table class="table">
                       <thead><tr><th>Task</th><th>Model</th><th>Run on</th>
