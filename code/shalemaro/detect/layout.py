@@ -43,6 +43,10 @@ PRECISIONS = ("FP32", "FP16", "INT8")
 DEFAULT_MODEL = "patchcore"
 DEFAULT_PRECISION = "FP16"
 DEFAULT_RUN_VERSION = "v0"
+LATEST_RUN = "latest"
+"""Anomalib's link to the newest run of a brick. ``find_checkpoints``
+prefers it: the v0 AnomalyDINO runs used background masking, which cannot
+be exported."""
 
 MODELS_SUBDIR = Path("models") / "anomalib"
 XML_FILE = "model.xml"
@@ -134,17 +138,22 @@ def find_checkpoints(
     runs_dir: Path,
     camera: str,
     model: str,
-    version: str = DEFAULT_RUN_VERSION,
+    version: str | None = None,
 ) -> dict[str, Path]:
-    """Every trained brick for a camera and model, brick -> checkpoint."""
+    """Every trained brick for a camera and model, brick -> checkpoint.
+
+    Without a version, each brick's ``latest`` run, else its v0 run."""
     root = Path(runs_dir) / camera_folder(camera) / model_folder(model)
     found: dict[str, Path] = {}
     if not root.is_dir():
         return found
     for brick_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        ckpt = brick_dir / version / Path(*CHECKPOINT_PARTS)
-        if ckpt.is_file():
-            found[brick_from_folder(brick_dir.name)] = ckpt
+        versions = [version] if version else [LATEST_RUN, DEFAULT_RUN_VERSION]
+        for run in versions:
+            ckpt = brick_dir / run / Path(*CHECKPOINT_PARTS)
+            if ckpt.is_file():
+                found[brick_from_folder(brick_dir.name)] = ckpt
+                break
     return found
 
 
