@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shalemaro | Robotic quality inspection</title>
+  <link rel="stylesheet" href="pitch.css">
+</head>
+<body>
+  <nav aria-label="Slides">
+    <a href="#intro">Intro</a>
+    <a href="#solution">Solution</a>
+    <a href="#results">Results</a>
+    <a href="#conclusion">Conclusion</a>
+  </nav>
+  <main>
+    <section class="slide cover" id="intro" aria-labelledby="intro-title">
+      <div>
+        <p class="eyebrow">Team Shalemaro</p>
+        <h1 id="intro-title">Robotic quality inspection</h1>
+        <p class="lead">An SO-101 arm inspects and sorts LEGO bricks.</p>
+        <p class="event">
+          Intel Physical AI Challenge<br>Zurich, December 2026
+        </p>
+      </div>
+      <div class="brick" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </section>
+
+    <section class="slide" id="solution" aria-labelledby="solution-title">
+      <h2 id="solution-title">How the robot sorts a brick</h2>
+      <ol class="steps">
+        <li>
+          <h3>Pick</h3>
+          <p>The overhead camera locates the brick for picking.</p>
+        </li>
+        <li>
+          <h3>Inspect</h3>
+          <p>Anomalib scores the inspection crop and locates anomalies.</p>
+        </li>
+        <li>
+          <h3>Sort</h3>
+          <p>The verdict routes the brick to the good or defective bin.</p>
+        </li>
+      </ol>
+      <p class="note">OpenVINO runs inference on Intel Core Ultra.</p>
+    </section>
+
+    <section class="slide" id="results" aria-labelledby="results-title">
+      <h2 id="results-title">PatchCore runs fastest on the GPU</h2>
+      <p class="lead">
+        Mean model inference time on Intel Core Ultra X9 388H
+      </p>
+      <div class="bars" role="group" aria-label="Inference time by device">
+        <div class="bar-row">
+          <strong>GPU</strong>
+          <span class="bar fastest" style="--width: 8.19%" aria-hidden="true">
+          </span>
+          <span>6.5 ms</span>
+        </div>
+        <div class="bar-row">
+          <strong>NPU</strong>
+          <span class="bar" style="--width: 97.48%" aria-hidden="true"></span>
+          <span>77.4 ms</span>
+        </div>
+        <div class="bar-row">
+          <strong>CPU</strong>
+          <span class="bar" style="--width: 100%" aria-hidden="true"></span>
+          <span>79.4 ms</span>
+        </div>
+      </div>
+      <p class="note">
+        FP16 OpenVINO IR, red_short, 1 × 3 × 256 × 256 input, 20 runs after
+        warmup.<br>Station benchmark, 6 December 2026.
+      </p>
+    </section>
+
+    <section class="slide closing" id="conclusion"
+             aria-labelledby="conclusion-title">
+      <h2 id="conclusion-title">The live demo tests the full sorting loop</h2>
+      <p class="lead">
+        Watch the SO-101 pick, inspect and route good and defective bricks.
+      </p>
+      <p class="note">
+        The station scorecard tracks correct sorting and cycle time.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
