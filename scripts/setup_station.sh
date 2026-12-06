@@ -136,6 +136,8 @@ if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then
     uv venv "$ANOMALIB_ENV"
 fi
 VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "anomalib[openvino,xpu]"
+# YOLO brick finder of the fusion detector (shalemaro.detect.fusion).
+VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "ultralytics==8.4.228"
 
 step "This repo"
 if ! grep -q "SHALEMARO_DATA_DIR" "$HOME/.bashrc"; then
