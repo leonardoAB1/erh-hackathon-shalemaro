@@ -14,15 +14,19 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
+from shalemaro.cell_tests import Candidate, RecalJob, TestError
 from shalemaro.config import CellConfig
 from shalemaro.contracts import (
     Block,
+    CalibrationView,
     DeviceHealth,
+    EpisodeView,
     FailReason,
     Health,
     Metrics,
     ModelMetric,
     Pose,
+    RecalView,
     Strategy,
 )
 from shalemaro.detect.result import BAD, GOOD, DefectResult
@@ -371,6 +375,97 @@ def fake_devices() -> list[DeviceHealth]:
     ]
 
 
+HOVER_TICKS = 100
+GAP_M = (0.004, 0.015)
+REACH_M = (0.002, 0.008)
+FIT_STAGE_S = 1.0
+FIT_PX = (1.6, 2.4)
+FIT_FRAMES = 1800
+FIT_EPISODES = 6
+
+
+@dataclass
+class HoverFake(FlakySkill):
+    """The hover test's stand-in: reports a reach error and a tag gap."""
+
+    reach_error_m: float | None = None
+    tag_gap_m: float | None = None
+
+    def start(self, ctx: CycleContext) -> None:
+        super().start(ctx)
+        self.reach_error_m = self.rng.uniform(*REACH_M)
+        self.tag_gap_m = self.rng.uniform(*GAP_M)
+
+
+@dataclass
+class FakeBench:
+    """The Tests panel offline: numbers that look like the real ones and
+    a recalibration that takes a few seconds."""
+
+    rng: random.Random = field(default_factory=random.Random)
+    sleep: Callable[[float], None] = time.sleep
+    view: CalibrationView = field(
+        default_factory=lambda: CalibrationView(
+            True, "gripper_tag", time.time(), 2.0, None
+        )
+    )
+    job: RecalJob | None = None
+
+    def __post_init__(self) -> None:
+        self.job = RecalJob(self._fit)
+
+    def calibration(self) -> CalibrationView:
+        return self.view
+
+    def tag_gap_m(self, joints: dict[str, float] | None = None) -> float:
+        return self.rng.uniform(*GAP_M)
+
+    def hover_skill(self) -> HoverFake:
+        return HoverFake(
+            "ik_hover", Strategy.IK, "CPU", HOVER_TICKS, rng=self.rng
+        )
+
+    def recalibration(self) -> RecalView:
+        assert self.job is not None
+        return self.job.view()
+
+    def recalibrate(self) -> None:
+        assert self.job is not None
+        self.job.start()
+
+    def _fit(self, progress: Callable[[str], None]) -> Candidate:
+        for stage in ("Finding tags in fake-dataset", "Fitting"):
+            progress(stage)
+            self.sleep(FIT_STAGE_S)
+        median = self.rng.uniform(*FIT_PX)
+        episodes = [
+            EpisodeView(e, 300, median + self.rng.uniform(0, 0.5), 3.0)
+            for e in range(FIT_EPISODES)
+        ]
+        view = RecalView(
+            dataset="fake-dataset",
+            frames=FIT_FRAMES,
+            median_px=median,
+            p90_px=median * 2,
+            episodes=episodes,
+            base_shift_mm=self.rng.uniform(2, 12),
+            base_turn_deg=self.rng.uniform(0.2, 2.0),
+            detail=f"{FIT_EPISODES} episodes",
+        )
+        return Candidate(median, view)
+
+    def install(self) -> str:
+        assert self.job is not None
+        candidate = self.job.candidate
+        if candidate is None:
+            raise TestError("Nothing to install: recalibrate first")
+        self.view = CalibrationView(
+            True, "gripper_tag", time.time(), float(candidate.calibration)
+        )
+        self.job.installed()
+        return "Calibration installed (fake)"
+
+
 def build_fake(
     config: CellConfig, folder: Path, seed: int | None = None
 ) -> tuple[Orchestrator, FakeCell, FakeMetricsSource]:
@@ -387,5 +482,6 @@ def build_fake(
         on_timing=partial(log_timing, out_dir=folder),
         on_set_device=lambda model, device: device in DEVICES,
         registry=registry,
+        bench=FakeBench(rng),
     )
     return orchestrator, cell, FakeMetricsSource(folder)
