@@ -33,10 +33,12 @@ crops under the current light before trusting the threshold.
 
 ## Weights
 
-YOLO `.pt` and Anomalib `.ckpt` files are not committed (`weights/`,
-`results/` and `data/` are gitignored here). On the station they go in
-`~/shalemaro-data/models/marina/`, which is backed up to Hugging Face with
-the rest of the data. Point `fusion.yaml` at them there.
+YOLO `.pt` and Anomalib `.ckpt` files are not committed (the root
+`.gitignore` ignores them); their training configs, val metrics and sweep
+CSVs in `weights/` and `results/` are. On the station the weights go in
+`~/shalemaro-data/models/marina/`, which the backup loop uploads to the
+Hugging Face dataset `shalemaro-erh/shalemaro-data` within 10 minutes. The
+Anomalib checkpoints are already there under `models/marina/anomalib/`.
 
 For the demo the models are exported to OpenVINO IR with a model card
 (`code/models/README.md`), so they can run on the NPU and iGPU.
