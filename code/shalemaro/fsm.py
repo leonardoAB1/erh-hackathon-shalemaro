@@ -59,6 +59,9 @@ class Command(StrEnum):
     SWAP_MODEL = "swap_model"
     BIND_TAG = "bind_tag"
     TAKE_OVER = "take_over"
+    RUN_TEST = "run_test"
+    RECALIBRATE = "recalibrate"
+    INSTALL_CALIBRATION = "install_calibration"
 
 
 ALLOWED: dict[Command, frozenset[RunState]] = {
@@ -84,6 +87,9 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
     ),
     Command.BIND_TAG: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.TAKE_OVER: frozenset({RunState.RUNNING}),
+    Command.RUN_TEST: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.RECALIBRATE: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.INSTALL_CALIBRATION: frozenset({RunState.IDLE, RunState.STOPPED}),
 }
 """Run states in which each command is accepted."""
 
@@ -102,6 +108,9 @@ WHY_NOT: dict[Command, str] = {
     Command.SWAP_MODEL: "Pause or stop the run first",
     Command.BIND_TAG: "Stop the run first",
     Command.TAKE_OVER: "Only while a learned skill moves the arm",
+    Command.RUN_TEST: "Stop the run first",
+    Command.RECALIBRATE: "Stop the run first",
+    Command.INSTALL_CALIBRATION: "Stop the run first",
 }
 """Why a command is not available, shown next to the control."""
 

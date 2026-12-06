@@ -333,6 +333,76 @@ class Metrics:
 
 
 @dataclass
+class CalibrationView:
+    """The hand-eye calibration in use, for the Tests panel."""
+
+    present: bool = False
+    source: str = ""
+    """gripper_tag or tape_corners."""
+    created_unix: float = 0.0
+    fit_median_px: float | None = None
+    rms_mm: float | None = None
+
+
+@dataclass
+class TestResult:
+    """The last test run from the HMI."""
+
+    __test__ = False  # not a pytest class
+
+    name: str
+    ok: bool
+    message: str
+    time_unix: float
+    duration_s: float | None = None
+    reach_error_mm: float | None = None
+    """Tip from FK of the reached joints against the target."""
+    tag_gap_mm: float | None = None
+    """Gripper tag seen by the overhead camera against FK and the
+    calibration."""
+
+
+@dataclass
+class EpisodeView:
+    episode: int
+    frames: int
+    held_out_median_px: float
+    base_shift_mm: float
+
+
+@dataclass
+class RecalView:
+    """The hand-eye fit started from the HMI, and its candidate."""
+
+    stage: str = "idle"
+    """idle, running, done or failed."""
+    detail: str = ""
+    dataset: str = ""
+    frames: int = 0
+    median_px: float | None = None
+    p90_px: float | None = None
+    episodes: list[EpisodeView] = field(default_factory=list)
+    base_shift_mm: float | None = None
+    """How far the candidate moves the base against the calibration in
+    use."""
+    base_turn_deg: float | None = None
+    installable: bool = False
+
+
+@dataclass
+class TestsView:
+    __test__ = False  # not a pytest class
+
+    calibration: CalibrationView = field(default_factory=CalibrationView)
+    last: TestResult | None = None
+    recal: RecalView = field(default_factory=RecalView)
+    running: str = ""
+    """The test that moves the arm now, empty when none."""
+    available: bool = False
+    """False when the station offers no tests (no bench)."""
+
+
+@dataclass
 class Snapshot:
     """Everything the HMI draws, sent about 10 times a second."""
 
@@ -354,6 +424,7 @@ class Snapshot:
     devices: list[DeviceHealth] = field(default_factory=list)
     metrics: Metrics | None = None
     models: list[ModelView] = field(default_factory=list)
+    tests: TestsView = field(default_factory=TestsView)
     version: int = SCHEMA_VERSION
 
 
