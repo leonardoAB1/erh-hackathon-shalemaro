@@ -123,22 +123,28 @@ is the network alone, not a whole control step.
 ## Defect detection
 
 The inspect camera frames the held brick. Identify names the brick from
-its color (HSV) and the overhead survey's color; Inspect runs that brick's
-model and hands the policy layer a `DefectResult` (label, score, threshold,
-mask, box, device, latency). Decide looks again once when the score is
-within `unsure_band` of the threshold, then asks the operator.
+its color (HSV) and the overhead survey's color; Inspect runs the active
+anomaly model and hands the policy layer a `DefectResult` (label, score,
+threshold, mask, box, device, latency). Decide looks again once when the
+score is within `unsure_band` of the threshold, then asks the operator.
+Two detectors are candidates of `[models.anomaly]`, swappable from the HMI:
 
 - **PatchCore / AnomalyDINO**: one OpenVINO IR per brick, trained on good
-  crops only (`lego-t1-dataset`). `[inspect] isolate = true` puts the brick
-  on grey and reframes it like those crops; without it, good bricks scored
-  as bad (94 % on station frames)
-- **Fusion** (Marina): YOLO finds the brick, Anomalib scores its masked crop,
-  z-score against `calib.json`. PyTorch on CPU, in a worker under
-  `~/anomalib-env` (about 62 ms)
+  crops only (`lego-t1-dataset`), one frame. `[inspect] isolate = true`
+  puts the brick on grey and reframes it like those crops; without it, good
+  bricks scored as bad (94 % on station frames)
+- **Fusion** (Marina): YOLO finds the brick, Anomalib scores its masked
+  crop, z-score against `calib.json`; the brick gets the highest z over 5
+  gated frames 0.1 s apart (exposure, box at the edge, too small, motion).
+  An inspection with no judged frame scores the threshold, so it is unsure.
+  PyTorch on CPU, in a worker under `~/anomalib-env` (60 to 70 ms a frame,
+  0.56 to 0.74 s an inspection). Method, data and calibration:
+  [anomaly-detection.md](anomaly-detection.md)
 
-On labeled station recordings (good against defect frames): fusion AUROC
-0.835 (2 % good / 31 % defect flagged), PatchCore with isolate 0.73
-(7 % / 27 %), AnomalyDINO with isolate 0.70 (14 % / 43 %).
+On labeled station recordings (good against defect): fusion AUROC 0.857
+over 5-frame inspections (3 % good / 37 % defect flagged at z 2.01), 0.835
+on single frames; PatchCore with isolate 0.73 (7 % / 27 %), AnomalyDINO
+with isolate 0.70 (14 % / 43 %), both single frames.
 
 ### Anomaly detector latency per device
 
@@ -155,6 +161,12 @@ runs after warmup.
 | AnomalyDINO red_short | GPU | FP16 | 1x3x252x252 | 3.9 |
 | AnomalyDINO red_short | NPU | FP16 | 1x3x252x252 | 47.9 |
 | AnomalyDINO red_short | CPU | FP16 | 1x3x252x252 | 74.0 |
+| YOLO + AnomalyDINO, inspection | CPU | FP32 | 640x480 -> 1x3x256x256 | 60 to 70 |
+
+The last row is Marina's pipeline per frame (YOLO on the frame, then the
+masked crop), PyTorch through the worker; one inspection takes 5 frames
+0.1 s apart, 0.56 to 0.74 s in all
+([anomaly-detection.md](anomaly-detection.md)).
 
 The detector runs on the GPU (`[models.anomaly]` in `code/station.toml`).
 The device stays switchable live from the HMI, so the NPU can be shown.

@@ -1,5 +1,8 @@
 # Anomaly detection (Marina)
 
+Method, data, results and how the cell uses it:
+[documentation/anomaly-detection.md](../../../documentation/anomaly-detection.md).
+
 YOLO brick detection for all three cameras (top, inspection, wrist), Anomalib
 PatchCore and AnomalyDINO trained per camera on the crops, and a fusion
 inspector that turns the three streams into one decision per brick.

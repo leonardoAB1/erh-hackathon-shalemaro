@@ -12,6 +12,19 @@ import numpy as np
 GOOD = "good"
 BAD = "bad"
 
+# ``defect_type`` of a frame the detector could not judge. Such a result is
+# labelled bad, so a single-frame caller never passes an unseen brick; the
+# multi-frame Inspector skips it and decides on the judged frames.
+NO_BRICK = "no_brick"
+BAD_EXPOSURE = "bad_exposure"
+MOVING = "moving"
+CUT_OFF = "cut_off"
+TOO_SMALL = "too_small"
+BLURRY = "blurry"
+SKIPPED = frozenset(
+    {NO_BRICK, BAD_EXPOSURE, MOVING, CUT_OFF, TOO_SMALL, BLURRY}
+)
+
 
 @dataclass
 class DefectResult:

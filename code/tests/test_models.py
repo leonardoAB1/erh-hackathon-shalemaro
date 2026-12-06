@@ -347,3 +347,30 @@ def test_fake_mode_shows_models(tmp_path: Path) -> None:
     result = cell.inspect("red_short")
     assert (result.model, result.device) == ("fusion", "CPU")
     assert not orch.command("set_device", model="anomaly", device="NPU")[0]
+
+
+def test_registry_detector_frames_from_active_option() -> None:
+    from shalemaro.models import Registry, RegistryDetector, parse_models
+
+    raw = {
+        "models": {
+            "anomaly": {
+                "active": "fusion",
+                "candidates": [
+                    {"name": "patchcore", "kind": "openvino", "device": "GPU"},
+                    {
+                        "name": "fusion",
+                        "kind": "fusion",
+                        "device": "CPU",
+                        "frames": 5,
+                    },
+                ],
+            }
+        }
+    }
+    candidates, active = parse_models(raw)
+    registry = Registry(candidates, active, {})
+    detector = RegistryDetector(registry)
+    assert detector.frames == 5
+    registry.swap("anomaly", "patchcore")
+    assert detector.frames is None

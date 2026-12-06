@@ -327,6 +327,13 @@ class RegistryDetector:
     def device(self) -> str:
         return self.registry.active(self.task).device
 
+    @property
+    def frames(self) -> int | None:
+        """Frames per inspection of the active model (its ``frames``
+        option), None for the ``[inspect]`` default."""
+        frames = self.registry.active(self.task).options.get("frames")
+        return None if frames is None else int(frames)
+
     def infer(self, crop_bgr: Any, brick: str | None) -> Any:
         return self.registry.get(self.task).infer(crop_bgr, brick)
 
