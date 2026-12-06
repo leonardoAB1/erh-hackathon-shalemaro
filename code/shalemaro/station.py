@@ -677,6 +677,10 @@ def build_station(
         pick, place = ik_skills(latest)
         supervisor.chains[Step.PICK].fallback = pick
         supervisor.chains[Step.PLACE].fallback = place
+        # An ``ik`` takeover candidate uses these: without this the one
+        # built before the calibration loaded stays (no hand-eye).
+        orchestrator._own_fallbacks[Step.PICK] = pick
+        orchestrator._own_fallbacks[Step.PLACE] = place
         supervisor.monitors[:] = [
             stall_monitor(arm),
             *takeover_monitors(config, arm, joints, kinematics, cell),

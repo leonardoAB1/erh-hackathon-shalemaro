@@ -238,6 +238,7 @@ def test_default_config_start_poses() -> None:
 
 def test_placeholder_neutral_falls_back_to_vla_rest() -> None:
     raw = tomllib.loads(DEFAULT_CONFIG.read_text())
+    raw["poses"]["neutral"]["placeholder"] = True
     pose, used, why = resolve_pose(raw, "neutral", "vla_rest")
     assert used == "vla_rest"
     assert "placeholder" in why
@@ -260,7 +261,8 @@ def test_save_pose_writes_the_override_and_load_merges_it(tmp_path) -> None:  # 
     assert pose == {j: pytest.approx(1.23) for j in JOINTS}
     # The tracked file is untouched, and without the override it is as
     # before.
-    assert "placeholder" in load(DEFAULT_CONFIG).raw["poses"]["neutral"]
+    tracked = load(DEFAULT_CONFIG).raw["poses"]["neutral"]
+    assert tracked["shoulder_pan"] != pytest.approx(1.23)
     with pytest.raises(ValueError):
         save_pose(path, "../x", {})
 
