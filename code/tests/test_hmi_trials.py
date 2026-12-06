@@ -6,7 +6,12 @@ from shalemaro.bench.trials import TRIALS_FILE
 from shalemaro.config import load
 from shalemaro.contracts import BlockView, Verdict
 from shalemaro.hmi.metrics import read_success
-from shalemaro.hmi.truth import TRUTH_FILE, cycle_logger, read_truth
+from shalemaro.hmi.truth import (
+    TRUTH_FILE,
+    TruthFile,
+    cycle_logger,
+    read_truth,
+)
 from shalemaro.orchestrator import CYCLES_FILE, CycleRecord
 
 START = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
@@ -72,11 +77,9 @@ def test_block_not_placed_in_a_bowl_is_no_trial(tmp_path: Path) -> None:
 MAX_TICKS = 20000
 
 
-def finish_one_block(folder: Path):  # noqa: ANN201
+def run_one_block(orchestrator) -> None:  # noqa: ANN001
     from shalemaro.fsm import RunState
-    from shalemaro.hmi.fake import build_fake
 
-    orchestrator, _cell, metrics = build_fake(load(), folder, seed=3)
     ok, why = orchestrator.command("step")
     assert ok, why
     for _ in range(MAX_TICKS):
@@ -85,32 +88,29 @@ def finish_one_block(folder: Path):  # noqa: ANN201
             orchestrator.command("answer", answer="bad")
         if orchestrator.run_state is not RunState.RUNNING:
             break
-    assert orchestrator.last_block is not None
-    return orchestrator, metrics
 
 
-def test_set_truth_logs_the_last_block(tmp_path: Path) -> None:
-    orchestrator, metrics = finish_one_block(tmp_path)
-    assert orchestrator.command("set_truth", truth="maybe")[0] is False
-    ok, why = orchestrator.command("set_truth", truth="bad", true_type="crack")
-    assert ok, why
-    last = orchestrator.snapshot().last_block
-    assert (last.truth, last.true_type) == ("bad", "crack")
-    rows = trials(tmp_path)
-    assert len(rows) == 1
-    assert rows[0]["true_type"] == "crack"
-    assert "operator" in rows[0]["note"]
-    ok, why = orchestrator.command("set_truth", truth="good")
-    assert ok, why
-    read = metrics.read()
-    assert read.trials == 1
-    assert read.success_rate == (1.0 if last.bowl == "good" else 0.0)
-
-
-def test_set_truth_before_any_block(tmp_path: Path) -> None:
+def test_set_truth_writes_the_truth_file(tmp_path: Path) -> None:
     from shalemaro.hmi.fake import build_fake
 
-    orchestrator, _cell, _metrics = build_fake(load(), tmp_path, seed=1)
-    ok, why = orchestrator.command("set_truth", truth="good")
-    assert not ok
-    assert why
+    orchestrator, _cell, metrics = build_fake(load(), tmp_path, seed=3)
+    assert orchestrator.snapshot().truth is None
+    assert orchestrator.command("set_truth", truth="maybe")[0] is False
+    ok, why = orchestrator.command("set_truth", truth="bad")
+    assert ok, why
+    assert (tmp_path / TRUTH_FILE).read_bytes() == b"bad\n"
+    assert read_truth(tmp_path, None) == "bad"
+    assert orchestrator.snapshot().truth == "bad"
+    run_one_block(orchestrator)
+    rows = trials(tmp_path)
+    assert [r["truth"] for r in rows] == ["bad"]
+    assert metrics.read().trials == 1
+
+
+def test_unknown_truth_overrides_the_flag(tmp_path: Path) -> None:
+    truth = TruthFile(tmp_path, "good")
+    assert truth.get() == "good"
+    truth.set(None)
+    assert truth.get() is None
+    truth.set("good")
+    assert truth.get() == "good"

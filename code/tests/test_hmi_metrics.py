@@ -198,21 +198,6 @@ def test_trial_rates(folder: Path) -> None:
     assert metrics.type_accuracy == pytest.approx(2 / 3)
 
 
-def test_operator_truth_replaces_the_batch_truth(folder: Path) -> None:
-    write(
-        folder / "trials.csv",
-        [
-            TRIALS_HEADER,
-            trial(0, "bad", "good"),
-            trial(0, "good", "good", "", "", "operator"),
-        ],
-    )
-    metrics = source(folder).read()
-    assert metrics.trials == 1
-    assert metrics.success_rate == 1.0
-    assert metrics.escape_rate is None
-
-
 def test_steps_and_thermal_kpis(folder: Path) -> None:
     with (folder / "steps.csv").open("a", newline="\n") as handle:
         for ms in STEP_MS:

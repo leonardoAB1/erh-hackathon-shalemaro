@@ -354,19 +354,6 @@ class Metrics:
 
 
 @dataclass
-class LastBlock:
-    """The last finished block and the truth the operator gave for it."""
-
-    cycle: int
-    brick: str | None
-    verdict: Verdict | None
-    bowl: str | None
-    """``good`` or ``bad``: the bowl it went to, None when in neither."""
-    truth: str | None = None
-    true_type: str | None = None
-
-
-@dataclass
 class CalibrationView:
     """The hand-eye calibration in use, for the Tests panel."""
 
@@ -459,8 +446,9 @@ class Snapshot:
     metrics: Metrics | None = None
     models: list[ModelView] = field(default_factory=list)
     tests: TestsView = field(default_factory=TestsView)
-    last_block: LastBlock | None = None
-    """The last finished block, for the operator to give its truth."""
+    truth: str | None = None
+    """``good`` or ``bad``: what the blocks now in the pick area are, as
+    logged in ``trials.csv``; None when unknown."""
     version: int = SCHEMA_VERSION
 
 

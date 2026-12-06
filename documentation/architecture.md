@@ -177,10 +177,11 @@ target. Each KPI scales linearly from its worst value (0) to its target
 KPI without data is not measured and does not count, so a criterion with
 no data has no score rather than zero.
 
-Truth comes from `--truth`, `truth.txt` in the monitor folder, or the
-Good and Bad buttons for the last finished block in the Last events card
-(`set_truth` command, allowed in every state). The operator's truth
-replaces a batch truth for the same block.
+Truth has one source: `truth.txt` in the monitor folder, read every
+cycle, else `--truth`. The Good, Bad and ? buttons in the Last events card
+(`set_truth` command, allowed in every state) write that file and show its
+value. Every block logged after a click gets that truth in `trials.csv`; `?`
+writes `unknown`, so blocks are not logged as trials.
 
 | Criterion | KPI | Source | Target | Worst |
 |---|---|---|---|---|

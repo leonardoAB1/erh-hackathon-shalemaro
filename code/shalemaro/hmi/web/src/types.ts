@@ -197,15 +197,6 @@ export interface Scorecard {
   of: number
 }
 
-export interface LastBlock {
-  cycle: number
-  brick: string | null
-  verdict: Verdict | null
-  bowl: 'good' | 'bad' | null
-  truth: 'good' | 'bad' | null
-  true_type: string | null
-}
-
 export interface Snapshot {
   /** Server clock in seconds; may be monotonic, so only differences
    * between it and other times in the snapshot mean anything. */
@@ -227,7 +218,9 @@ export interface Snapshot {
   metrics: Metrics | null
   models: ModelView[]
   tests: TestsView
-  last_block: LastBlock | null
+  /** What the blocks now in the pick area are, as trials.csv logs them;
+   * null when unknown. */
+  truth: 'good' | 'bad' | null
   version: number
 }
 

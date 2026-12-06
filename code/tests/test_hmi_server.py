@@ -13,7 +13,6 @@ from shalemaro.hmi.server import create_app  # noqa: E402
 from shalemaro.perception.cameras import fake_cameras  # noqa: E402
 
 MAX_MESSAGES = 50
-MAX_TICKS = 20000
 JPEG_START = b"\xff\xd8"
 
 
@@ -114,16 +113,7 @@ def test_page_is_revalidated(tmp_path: Path) -> None:
 
 
 def test_set_truth_round_trip(tmp_path: Path) -> None:
-    from shalemaro.fsm import RunState
-
     orchestrator, _cell, metrics = build_fake(load(), tmp_path, seed=3)
-    orchestrator.command("step")
-    for _ in range(MAX_TICKS):
-        orchestrator.tick()
-        if orchestrator.question is not None:
-            orchestrator.command("answer", answer="bad")
-        if orchestrator.run_state is not RunState.RUNNING:
-            break
     app = create_app(
         orchestrator, fake_cameras(), metrics, static_dir=tmp_path / "none"
     )
@@ -138,8 +128,8 @@ def test_set_truth_round_trip(tmp_path: Path) -> None:
                 }
             )
             assert receive_until(socket, "ack")["ok"]
-            last = receive_until(socket, "snapshot")["data"]["last_block"]
-            assert last["truth"] == "good"
+            snapshot = receive_until(socket, "snapshot")["data"]
+            assert snapshot["truth"] == "good"
             card = receive_until(socket, "metrics")["data"]["scorecard"]
             assert card["of"] > 0
-    assert (tmp_path / "trials.csv").exists()
+    assert (tmp_path / "truth.txt").read_text() == "good\n"
