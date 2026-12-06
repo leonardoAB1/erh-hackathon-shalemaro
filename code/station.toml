@@ -117,6 +117,72 @@ pick_task = "pick up the lego brick"
 pick_device = "GPU"              # CPU | GPU | NPU
 backend = "openvino"
 
+# Models per task, swappable from the HMI between cycles (shalemaro.models).
+# kind: studio (a Studio policy, by its name in Studio), openvino
+# (Anomalib IR per brick), fusion (Marina's YOLO + Anomalib checkpoint) or
+# ik (no model: the classical skill). device: CPU | GPU | NPU. A model is
+# built when first needed; without [models] the [studio] pick_model and
+# [inspect] keys decide. Listed: what is on the station on 6 Dec.
+[models.pick]
+active = "ACT"
+
+[[models.pick.candidates]]
+name = "ACT"                # act, studio/models/9dad47b2
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "smolvla-ft"         # smolvla fine-tuned on Modal, 6c05fd83
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "SmolVLA-h100gpu"    # smolvla, 906b5f98
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "ik"
+kind = "ik"
+
+[models.place_good]         # no learned place model yet
+active = "ik"
+
+[[models.place_good.candidates]]
+name = "ik"
+kind = "ik"
+
+[models.place_bad]
+active = "ik"
+
+[[models.place_bad.candidates]]
+name = "ik"
+kind = "ik"
+
+[models.anomaly]
+active = "patchcore"
+
+[[models.anomaly.candidates]]
+name = "patchcore"          # IR per brick of the inspect camera
+kind = "openvino"
+device = "NPU"
+precision = "FP16"
+
+[[models.anomaly.candidates]]
+name = "patchcore-gripper"  # gripper camera IR: red_short, blue_short
+kind = "openvino"
+device = "NPU"
+model = "patchcore"
+camera = "gripper"
+precision = "FP16"
+
+[[models.anomaly.candidates]]
+name = "fusion"             # YOLO + AnomalyDINO, PyTorch on CPU only
+kind = "fusion"
+device = "CPU"
+config = "~/shalemaro-data/models/marina/fusion.yaml"
+stream = "inspection"
+
 [rules]
 unsure_band = 0.05
 relooks = 1

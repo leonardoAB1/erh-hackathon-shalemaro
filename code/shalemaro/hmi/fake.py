@@ -28,6 +28,7 @@ from shalemaro.contracts import (
 from shalemaro.detect.result import BAD, GOOD, DefectResult
 from shalemaro.fsm import Step
 from shalemaro.hmi.metrics import MetricsSource
+from shalemaro.models import DEVICES, Kind, ModelSpec, Registry, Task
 from shalemaro.orchestrator import Orchestrator, Survey, log_cycle, log_timing
 from shalemaro.skills import DONE, RUNNING, CycleContext, SkillStatus, failed
 
@@ -103,6 +104,8 @@ class FakeCell:
     _held: Block | None = None
     _empty_reported: bool = False
     stops: int = 0
+    registry: Registry | None = None
+    """Names the anomaly model and device in each result."""
 
     def __post_init__(self) -> None:
         self.refill()
@@ -152,14 +155,19 @@ class FakeCell:
                 -UNSURE_HALF_WIDTH, UNSURE_HALF_WIDTH
             )
         bad = score >= THRESHOLD
+        model, device = "patchcore", "NPU"
+        if self.registry is not None:
+            self.registry.get(Task.ANOMALY)
+            spec = self.registry.active(Task.ANOMALY)
+            model, device = spec.name, spec.device
         return DefectResult(
             BAD if bad else GOOD,
             score,
             THRESHOLD,
             brick=brick,
             defect_type=self.rng.choice(DEFECT_TYPES) if bad else None,
-            model="patchcore",
-            device="NPU",
+            model=model,
+            device=device,
             precision="FP16",
             latency_ms=self.rng.uniform(*DETECT_MS),
         )
@@ -233,6 +241,81 @@ def fake_skills(
     }
 
 
+@dataclass
+class FakeDetector:
+    """Stands in for an anomaly model; fusion runs on the CPU only."""
+
+    name: str
+    device: str
+    cpu_only: bool = False
+
+    def set_device(self, device: str) -> bool:
+        if device not in DEVICES or (self.cpu_only and device != "CPU"):
+            return False
+        self.device = device
+        return True
+
+
+def _studio(spec: str, task: Task, device: str = "GPU") -> ModelSpec:
+    return ModelSpec(task, spec, Kind.STUDIO, device)
+
+
+def _ik(task: Task) -> ModelSpec:
+    return ModelSpec(task, "ik", Kind.IK, "CPU")
+
+
+FAKE_CANDIDATES: dict[Task, list[ModelSpec]] = {
+    Task.PICK: [
+        _studio("act_pick", Task.PICK),
+        _studio("smolvla_pick", Task.PICK, "NPU"),
+        _ik(Task.PICK),
+    ],
+    Task.PLACE_GOOD: [
+        _studio("act_sort", Task.PLACE_GOOD),
+        _ik(Task.PLACE_GOOD),
+    ],
+    Task.PLACE_BAD: [_studio("act_sort", Task.PLACE_BAD), _ik(Task.PLACE_BAD)],
+    Task.ANOMALY: [
+        ModelSpec(Task.ANOMALY, "patchcore", Kind.OPENVINO, "NPU"),
+        ModelSpec(Task.ANOMALY, "anomalydino", Kind.OPENVINO, "GPU"),
+        ModelSpec(Task.ANOMALY, "fusion", Kind.FUSION, "CPU"),
+    ],
+}
+
+
+def fake_registry(rng: random.Random) -> Registry:
+    """Fake candidates per task, so the HMI's model selectors work offline."""
+    skill = partial(FlakySkill, rng=rng)
+
+    def studio(spec: ModelSpec) -> FlakySkill:
+        if spec.task is Task.PICK:
+            return skill(
+                spec.name,
+                Strategy.LEARNED,
+                spec.device,
+                PICK_TICKS,
+                PICK_FAIL_CHANCE,
+                FailReason.NO_GRASP,
+            )
+        return skill(
+            spec.name,
+            Strategy.LEARNED,
+            spec.device,
+            PLACE_TICKS,
+            PLACE_FAIL_CHANCE,
+            FailReason.DIVERGING,
+        )
+
+    def detector(spec: ModelSpec) -> FakeDetector:
+        return FakeDetector(spec.name, spec.device, spec.kind is Kind.FUSION)
+
+    return Registry(
+        FAKE_CANDIDATES,
+        {task: specs[0].name for task, specs in FAKE_CANDIDATES.items()},
+        {Kind.STUDIO: studio, Kind.OPENVINO: detector, Kind.FUSION: detector},
+    )
+
+
 def _wave(span: tuple[float, float], t: float, phase: float) -> float:
     low, high = span
     angle = 2 * math.pi * t / WAVE_PERIOD_S + phase
@@ -278,13 +361,15 @@ def build_fake(
     """An orchestrator on a fake cell that logs to ``folder``."""
     rng = random.Random(seed)
     folder.mkdir(parents=True, exist_ok=True)
-    cell = FakeCell(config, rng=rng)
+    registry = fake_registry(rng)
+    cell = FakeCell(config, rng=rng, registry=registry)
     orchestrator = Orchestrator(
         config,
         cell,
         fake_skills(rng),
         on_cycle=partial(log_cycle, out_dir=folder),
         on_timing=partial(log_timing, out_dir=folder),
-        on_set_device=lambda model, device: device in ("CPU", "GPU", "NPU"),
+        on_set_device=lambda model, device: device in DEVICES,
+        registry=registry,
     )
     return orchestrator, cell, FakeMetricsSource(folder)

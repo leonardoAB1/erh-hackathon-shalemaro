@@ -286,6 +286,30 @@ class ModelMetric:
 
 
 @dataclass
+class ModelCandidate:
+    """One model that can do a task (``shalemaro.models``)."""
+
+    name: str
+    kind: str
+    """studio, openvino, fusion or ik (classical, no model)."""
+    device: str
+
+
+@dataclass
+class ModelView:
+    """The models of one task: which one is active, where, and loaded."""
+
+    task: str
+    active: str
+    device: str
+    kind: str
+    loaded: bool
+    candidates: list[ModelCandidate] = field(default_factory=list)
+    error: str = ""
+    """Why the active model could not be built, if it failed."""
+
+
+@dataclass
 class Metrics:
     power_w: float | None = None
     energy_per_block_j: float | None = None
@@ -327,6 +351,7 @@ class Snapshot:
     strategy_modes: dict[str, StrategyMode]
     devices: list[DeviceHealth] = field(default_factory=list)
     metrics: Metrics | None = None
+    models: list[ModelView] = field(default_factory=list)
     version: int = SCHEMA_VERSION
 
 

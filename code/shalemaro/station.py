@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,15 @@ import numpy as np
 from shalemaro.config import CellConfig
 from shalemaro.contracts import DeviceHealth, FailReason, Health, Strategy
 from shalemaro.fsm import Step
+from shalemaro.models import (
+    Factory,
+    Kind,
+    ModelError,
+    ModelSpec,
+    Registry,
+    RegistryDetector,
+    Task,
+)
 from shalemaro.orchestrator import (
     CycleRecord,
     Orchestrator,
@@ -325,39 +335,95 @@ def _pose(raw: dict, name: str) -> tuple[dict[str, float] | None, str]:
         return None, str(error)
 
 
-def _learned_pick(
+def model_factories(
     settings: StudioSettings,
     session: Any,
     project_id: str,
+    raw: dict,
     inspect_pose: dict[str, float] | None,
-) -> Any:
-    from shalemaro.policy.studio import find_named, list_models
-    from shalemaro.policy.studio_skill import ActPolicySkill, PoseReached
-
-    if settings.pick_model is None:
-        return None
-    model = find_named(
-        list_models(project_id, settings.host), settings.pick_model
+    loads: dict[Task, Any],
+) -> dict[Kind, Factory]:
+    """How the station builds each kind of model. A Studio policy starts
+    loading on its device at once (``prepare``); its pending load goes to
+    ``loads`` so the caller can wait for it."""
+    from shalemaro.detect.cell_parts import (
+        CAMERA,
+        InspectSettings,
+        fusion_detector,
     )
-    skill = ActPolicySkill(
-        session=session,
-        model_id=str(model["id"]),
-        name=str(model.get("name", "learned_pick")),
-        task=settings.pick_task,
-        device=settings.pick_device,
-        done=PoseReached(inspect_pose) if inspect_pose else None,
-        backend=settings.backend,
-    )
-    _wait_loaded(skill.prepare(), skill, settings)
-    return skill
+
+    inspect = InspectSettings.from_config(raw)
+
+    def studio(spec: ModelSpec) -> Any:
+        from shalemaro.policy.studio import find_named, list_models
+        from shalemaro.policy.studio_skill import ActPolicySkill, PoseReached
+
+        options = spec.options
+        model = find_named(
+            list_models(project_id, settings.host),
+            str(options.get("studio_name", spec.name)),
+        )
+        done = (
+            PoseReached(inspect_pose)
+            if inspect_pose and spec.task is Task.PICK
+            else None
+        )
+        skill = ActPolicySkill(
+            session=session,
+            model_id=str(model["id"]),
+            name=spec.name,
+            task=str(options.get("prompt", settings.pick_task)),
+            device=spec.device,
+            done=done,
+            backend=str(options.get("backend", settings.backend)),
+        )
+        loads[spec.task] = skill.prepare()
+        return skill
+
+    def openvino(spec: ModelSpec) -> Any:
+        from shalemaro.detect.anomalib_ov import OpenVinoDetector
+
+        options = spec.options
+        models_dir = options.get("models_dir")
+        return OpenVinoDetector(
+            Path(models_dir).expanduser() if models_dir else None,
+            camera=str(options.get("camera", CAMERA)),
+            device=spec.device,
+            precision=str(options.get("precision", inspect.precision)),
+            model=str(options.get("model", spec.name)),
+            default_brick=options.get("default_brick", inspect.default_brick),
+        )
+
+    def fusion(spec: ModelSpec) -> Any:
+        options = spec.options
+        detector = fusion_detector(
+            InspectSettings(
+                fusion_config=options.get("config"),
+                fusion_stream=str(options.get("stream", "inspection")),
+            )
+        )
+        if not detector.set_device(spec.device):
+            raise ModelError(f"fusion cannot run on {spec.device}")
+        return detector
+
+    return {Kind.STUDIO: studio, Kind.OPENVINO: openvino, Kind.FUSION: fusion}
 
 
-def _wait_loaded(pending: Any, skill: Any, settings: StudioSettings) -> None:
+def _initial_pick(registry: Registry, loads: dict[Task, Any]) -> None:
+    """Load the active pick policy before the HMI opens, as before."""
+    if not registry.is_learned(Task.PICK):
+        return
+    spec = registry.active(Task.PICK)
+    try:
+        registry.get(Task.PICK)
+    except ModelError as error:
+        raise StationError(str(error)) from error
+    pending = loads.get(Task.PICK)
     if pending is not None and (
         not pending.wait(LOAD_TIMEOUT_S) or pending.failed
     ):
         raise StationError(
-            f"Studio could not load {skill.name} on {settings.pick_device}: "
+            f"Studio could not load {spec.name} on {spec.device}: "
             f"{pending.error_text or 'timeout'}"
         )
 
@@ -371,7 +437,7 @@ def build_station(
     """The real cell and skills. Needs Studio running with the joint-targets
     patch applied, and a person at the station before any run starts."""
     from shalemaro.detect.anomalib_ov import draw_heatmap
-    from shalemaro.detect.cell_parts import build_inspector
+    from shalemaro.detect.cell_parts import Inspector, InspectSettings
     from shalemaro.perception import handeye
     from shalemaro.perception.cameras import (
         INSPECT,
@@ -434,15 +500,27 @@ def build_station(
         if home_pose is not None
         else UnavailableSkill("taught_home", home_why)
     )
-    learned_pick = _learned_pick(settings, session, project_id, inspect_pose)
+    loads: dict[Task, Any] = {}
+    registry = Registry(
+        config.models,
+        config.active_models,
+        model_factories(
+            settings, session, project_id, raw, inspect_pose, loads
+        ),
+    )
+    _initial_pick(registry, loads)
 
     def reconnect() -> None:
         open_session(session, project_id, environment, settings.environment)
-        if learned_pick is not None:
-            _wait_loaded(learned_pick.prepare(), learned_pick, settings)
+        registry.release(Task.PICK)
+        _initial_pick(registry, loads)
 
-    inspect_camera = cameras[INSPECT]
-    inspector = build_inspector(raw, inspect_camera.latest)
+    inspect_settings = InspectSettings.from_config(raw)
+    if registry.active(Task.ANOMALY).kind is Kind.FUSION:
+        inspect_settings.isolate = False  # YOLO finds the brick in the ROI
+    inspector = Inspector(
+        cameras[INSPECT].latest, RegistryDetector(registry), inspect_settings
+    )
     depth = DepthTap(
         camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
@@ -474,13 +552,14 @@ def build_station(
         config,
         cell,
         {
-            Step.PICK: (learned_pick, ik_pick),
+            Step.PICK: (registry.cached(Task.PICK), ik_pick),
             Step.PLACE: (None, ik_place),
             Step.HOME: (None, home),
         },
         on_cycle=on_cycle,
         on_timing=on_timing,
         on_set_device=lambda _model, device: inspector.set_device(device),
+        registry=registry,
     )
     supervisor = orchestrator.supervisor
     supervisor.monitors.append(stall_monitor(arm))

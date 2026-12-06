@@ -5,6 +5,7 @@ output into a ``DefectResult``.
 """
 
 from dataclasses import dataclass, field
+from typing import Protocol
 
 import numpy as np
 
@@ -38,3 +39,16 @@ class DefectResult:
     def margin(self) -> float:
         """Distance of the score from the threshold."""
         return abs(self.score - self.threshold)
+
+
+class Detector(Protocol):
+    """What the inspector needs from any anomaly model: ``OpenVinoDetector``,
+    ``FusionDetector`` and ``models.RegistryDetector`` all fit."""
+
+    device: str
+
+    def infer(self, crop_bgr: np.ndarray, brick: str | None) -> DefectResult:
+        """One crop of the held block to a structured result."""
+
+    def set_device(self, device: str) -> bool:
+        """Move to CPU, GPU or NPU; False if this model cannot run there."""

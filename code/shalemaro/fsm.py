@@ -56,6 +56,7 @@ class Command(StrEnum):
     ANSWER = "answer"
     SET_STRATEGY = "set_strategy"
     SET_DEVICE = "set_device"
+    SWAP_MODEL = "swap_model"
     BIND_TAG = "bind_tag"
     TAKE_OVER = "take_over"
 
@@ -78,6 +79,9 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
         {RunState.IDLE, RunState.STOPPED, RunState.HELD}
     ),
     Command.SET_DEVICE: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.SWAP_MODEL: frozenset(
+        {RunState.IDLE, RunState.STOPPED, RunState.HELD}
+    ),
     Command.BIND_TAG: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.TAKE_OVER: frozenset({RunState.RUNNING}),
 }
@@ -95,6 +99,7 @@ WHY_NOT: dict[Command, str] = {
     Command.ANSWER: "No question is open",
     Command.SET_STRATEGY: "Pause or stop the run first",
     Command.SET_DEVICE: "Stop the run first",
+    Command.SWAP_MODEL: "Pause or stop the run first",
     Command.BIND_TAG: "Stop the run first",
     Command.TAKE_OVER: "Only while a learned skill moves the arm",
 }

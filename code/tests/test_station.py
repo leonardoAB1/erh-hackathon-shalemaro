@@ -130,6 +130,53 @@ def test_camera_pose_saved_only_when_it_moves() -> None:
     assert station._moved(moved)
 
 
+class FakeStudio:
+    """Just enough of a Studio session for ``ActPolicySkill.prepare``."""
+
+    def __init__(self) -> None:
+        self.loads: list[tuple] = []
+
+    def model(self) -> None:
+        return None
+
+    def load_model(self, *args: object) -> str:
+        self.loads.append(args)
+        return "pending"
+
+
+def test_station_factories_build_each_kind(monkeypatch, tmp_path) -> None:  # noqa: ANN001
+    import shalemaro.policy.studio as studio
+    from shalemaro.models import Kind, ModelSpec, Task
+    from shalemaro.station import model_factories
+
+    monkeypatch.setattr(
+        studio,
+        "list_models",
+        lambda project, host: [{"id": "m1", "name": "ACT"}],
+    )
+    session = FakeStudio()
+    loads: dict = {}
+    settings = StudioSettings.from_config(load().raw)
+    factories = model_factories(settings, session, "p", load().raw, None, loads)
+    skill = factories[Kind.STUDIO](
+        ModelSpec(Task.PICK, "ACT", Kind.STUDIO, "NPU")
+    )
+    assert (skill.model_id, skill.device) == ("m1", "NPU")
+    assert loads[Task.PICK] == "pending"
+    assert session.loads[0][2] == "NPU"
+    detector = factories[Kind.OPENVINO](
+        ModelSpec(
+            Task.ANOMALY,
+            "patchcore-gripper",
+            Kind.OPENVINO,
+            "GPU",
+            {"model": "patchcore", "camera": "gripper", "models_dir": tmp_path},
+        )
+    )
+    assert (detector.model, detector.camera) == ("patchcore", "gripper")
+    assert detector.device == "GPU"
+
+
 def test_brick_without_a_model_is_unsure_not_a_fault() -> None:
     from shalemaro.detect.anomalib_ov import ModelNotFoundError
 
