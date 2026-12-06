@@ -31,6 +31,7 @@ from shalemaro.contracts import (
     DeviceHealth,
     Event,
     EventKind,
+    LastBlock,
     Metrics,
     Pose,
     Priority,
@@ -46,13 +47,19 @@ from shalemaro.contracts import (
     TestsView,
     Verdict,
 )
-from shalemaro.detect.result import GOOD, DefectResult
+from shalemaro.detect.result import BAD, GOOD, DefectResult
 from shalemaro.fsm import WHY_NOT, Command, Mode, RunState, Step, allowed
 from shalemaro.models import ModelError, Registry, Task
 from shalemaro.skills import CycleContext, Skill
 from shalemaro.supervisor import Attempt, Chain, Outcome, Supervisor
 
 EVENT_HISTORY = 50
+BOWLS: dict[StationRole, str] = {
+    StationRole.GOOD_TRAY: GOOD,
+    StationRole.BAD_TRAY: BAD,
+    StationRole.DEFECT_TRAY: BAD,
+}
+"""Which bowl a block ends up in, from the role of its target station."""
 MS_PER_S = 1e3
 CYCLES_FILE = "cycles.csv"
 CYCLE_COLUMNS = [
@@ -195,6 +202,9 @@ def log_timing(
 
 
 Timing = Callable[[str, str, str, float], None]
+TruthLog = Callable[[CycleRecord, str, str], bool]
+"""Logs the truth (good or bad, and the true defect type or "") of a
+finished cycle; False when that cycle makes no trial."""
 
 
 class Orchestrator:
@@ -209,6 +219,7 @@ class Orchestrator:
         on_set_device: Callable[[str, str], bool] | None = None,
         registry: Registry | None = None,
         bench: cell_tests.TestBench | None = None,
+        on_truth: TruthLog | None = None,
     ) -> None:
         self.config = config
         self.rules: Rules = config.rules
@@ -223,6 +234,9 @@ class Orchestrator:
         self._test = ""
         self._test_skill: Skill | None = None
         self._test_started = 0.0
+        self.on_truth = on_truth
+        self.last_cycle: CycleRecord | None = None
+        self.last_block: LastBlock | None = None
         self.stations: dict[str, Station] = {s.id: s for s in config.stations}
         self.supervisor = Supervisor(
             chains={
@@ -531,6 +545,24 @@ class Orchestrator:
         if same:
             # The same classical skill as the fallback: run it once.
             chain.learned = None
+
+    def _cmd_set_truth(
+        self, truth: str, true_type: str | None = None
+    ) -> tuple[bool, str]:
+        """The operator says what the last finished block really was."""
+        if truth not in (GOOD, BAD):
+            return False, f"Truth must be {GOOD} or {BAD}"
+        record, last = self.last_cycle, self.last_block
+        if record is None or last is None:
+            return False, "No block has finished yet"
+        if self.on_truth is None:
+            return False, "Truth logging is not available"
+        kind = (true_type or "") if truth == BAD else ""
+        if not self.on_truth(record, truth, kind):
+            return False, "That block went to no bowl"
+        last.truth = truth
+        last.true_type = kind or None
+        return True, ""
 
     def _cmd_take_over(self) -> tuple[bool, str] | None:
         """Hand the running motion step to its fallback now."""
@@ -1175,20 +1207,28 @@ class Orchestrator:
 
     def _do_log(self) -> None:
         self._finish_step(Step.LOG)
-        if self.on_cycle is not None and self.view is not None:
-            self.on_cycle(
-                CycleRecord(
-                    start_utc=self._cycle_started_utc,
-                    end_utc=datetime.now(UTC),
-                    cycle=self.cycle_index,
-                    view=self.view,
-                    asked=self._asked,
-                    pick_strategy=self._strategies.get(Step.PICK, ""),
-                    place_strategy=self._strategies.get(Step.PLACE, ""),
-                    fallbacks=self._fallbacks,
-                    duration_s=self.clock() - self._cycle_started,
-                )
+        if self.view is not None:
+            record = CycleRecord(
+                start_utc=self._cycle_started_utc,
+                end_utc=datetime.now(UTC),
+                cycle=self.cycle_index,
+                view=self.view,
+                asked=self._asked,
+                pick_strategy=self._strategies.get(Step.PICK, ""),
+                place_strategy=self._strategies.get(Step.PLACE, ""),
+                fallbacks=self._fallbacks,
+                duration_s=self.clock() - self._cycle_started,
             )
+            self.last_cycle = record
+            target = self.stations.get(self.view.target_station or "")
+            self.last_block = LastBlock(
+                cycle=record.cycle,
+                brick=self.view.brick,
+                verdict=self.view.verdict,
+                bowl=BOWLS.get(target.role) if target else None,
+            )
+            if self.on_cycle is not None:
+                self.on_cycle(record)
         self._event(EventKind.RUN, f"Block {self.cycle_index} done")
         if self.mode is Mode.STEP:
             self._end_run("One cycle done")
@@ -1221,6 +1261,7 @@ class Orchestrator:
             metrics=self.metrics,
             models=self.registry.views() if self.registry else [],
             tests=self._tests_view(),
+            last_block=self.last_block,
         )
 
 
@@ -1230,6 +1271,7 @@ __all__ = [
     "CycleRecord",
     "Orchestrator",
     "Survey",
+    "TruthLog",
     "log_cycle",
     "log_timing",
 ]

@@ -165,3 +165,42 @@ The type is used in three places:
 
 Order of work: first make the loop work, then improve detection, then
 optimise speed against precision.
+
+### Live KPIs and the judging scorecard
+
+The HMI computes the KPIs once a second from the station logs
+(`code/shalemaro/hmi/metrics.py`) and scores them per judging criterion
+(`code/shalemaro/bench/scorecard.py`). The Performance view shows a ring
+per criterion out of 25, the total out of 100, and each KPI against its
+target. Each KPI scales linearly from its worst value (0) to its target
+(full marks); a criterion is the mean of its measured KPIs times 25. A
+KPI without data is not measured and does not count, so a criterion with
+no data has no score rather than zero.
+
+Truth comes from `--truth`, `truth.txt` in the monitor folder, or the
+Good and Bad buttons for the last finished block in the Last events card
+(`set_truth` command, allowed in every state). The operator's truth
+replaces a batch truth for the same block.
+
+| Criterion | KPI | Source | Target | Worst |
+|---|---|---|---|---|
+| Task | Sort success | trials: truth equals bowl | 95 % | 50 % |
+| Task | Escape rate | trials: bad blocks called good | 0 % | 20 % |
+| Task | Overkill rate | trials: good blocks called bad | 0 % | 30 % |
+| Task | Cycle time p50 | cycles.csv, last 20 | 20 s | 60 s |
+| Task | First-try grasp | cycles.csv, grasp_attempts 1 | 90 % | 40 % |
+| Task | Defect type accuracy | trials with a true type | 90 % | 25 % |
+| Intel | Models on GPU/NPU | active learned models | 100 % | 0 % |
+| Intel | NPU in use | monitor, NPU busy | 20 % | 0 % |
+| Intel | Models on OpenVINO | active learned models, IR | 100 % | 0 % |
+| Efficiency | Detector latency p50 | steps.csv, inspect step | 30 ms | 300 ms |
+| Efficiency | Package power | monitor, RAPL | 15 W | 45 W |
+| Efficiency | Energy per block | power x mean cycle | 300 J | 1500 J |
+| Efficiency | Thermal headroom | 100 C TjMax minus package | 30 C | 0 C |
+| Creativity | Throughput | cycles.csv | 3 /min | 0.5 /min |
+| Creativity | Demonstrations | not measured live yet | 50 | 0 |
+| Creativity | Models trained | not measured live yet | 4 | 0 |
+
+Classical (IK) steps are no model and do not count in the model shares.
+The detector latency is the whole inspect step as the cell times it,
+detector included.

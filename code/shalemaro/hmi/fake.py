@@ -31,7 +31,8 @@ from shalemaro.contracts import (
 )
 from shalemaro.detect.result import BAD, GOOD, DefectResult
 from shalemaro.fsm import Step
-from shalemaro.hmi.metrics import MetricsSource
+from shalemaro.hmi.metrics import MetricsSource, finish
+from shalemaro.hmi.truth import truth_logger
 from shalemaro.models import DEVICES, Kind, ModelSpec, Registry, Task
 from shalemaro.orchestrator import Orchestrator, Survey, log_cycle, log_timing
 from shalemaro.perception.cameras import Frame, Overlay
@@ -85,6 +86,12 @@ NPU_PCT = (0.0, 40.0)
 MEM_GB = (9.0, 11.0)
 CPU_TEMP_C = (55.0, 75.0)
 WAVE_PERIOD_S = 20.0
+FAKE_DETECTOR = "patchcore"
+"""The fake inspect step takes no time; its detector timing stands in."""
+FAKE_ESCAPE_RATE = 0.05
+FAKE_OVERKILL_RATE = 0.1
+FAKE_TYPE_ACCURACY = 0.7
+"""Rates shown until the operator gives a truth on the fake run."""
 FAKE_SOFTWARE = {"openvino": "fake", "devices": "CPU, GPU, NPU"}
 FAKE_MODELS = (
     ModelMetric("pick", "GPU", "FP16", "3x480x640", 41.0, 40.0, 48.0, 1),
@@ -397,6 +404,16 @@ class FakeMetricsSource:
             metrics.energy_per_block_j = metrics.power_w * metrics.cycle_p50_s
         metrics.models = list(FAKE_MODELS) + metrics.models
         metrics.software = dict(FAKE_SOFTWARE)
+        detector = next(
+            (m for m in metrics.models if m.model == FAKE_DETECTOR), None
+        )
+        if detector is not None:
+            metrics.detect_p50_ms = detector.p50_ms
+        if metrics.trials == 0:
+            metrics.escape_rate = FAKE_ESCAPE_RATE
+            metrics.overkill_rate = FAKE_OVERKILL_RATE
+            metrics.type_accuracy = FAKE_TYPE_ACCURACY
+        finish(metrics)
         return metrics
 
 
@@ -515,5 +532,6 @@ def build_fake(
         on_set_device=lambda model, device: device in DEVICES,
         registry=registry,
         bench=FakeBench(rng),
+        on_truth=truth_logger(folder, config),
     )
     return orchestrator, cell, FakeMetricsSource(folder)

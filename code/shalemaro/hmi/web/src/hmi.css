@@ -1477,6 +1477,59 @@ button:disabled {
 
 .software { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 
+/* Scorecard: a neutral ring per judging criterion; color only marks a
+   KPI that is off target. Unmeasured KPIs and criteria are greyed. */
+.scorecard { margin-bottom: 1rem; }
+.scorecard .card-title { margin-bottom: 0; }
+.score-total b {
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+.score-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  margin-top: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+.crit-head { display: flex; align-items: center; gap: 0.75rem; }
+.crit-head > span { display: flex; flex-direction: column; }
+.ring { flex: none; width: 4rem; height: 4rem; }
+.ring-track { fill: none; stroke: var(--line-strong); stroke-width: 6; }
+.ring.none .ring-track { stroke-dasharray: 3 3; }
+.ring-value { fill: none; stroke: var(--draw-fill); stroke-width: 6; }
+.ring text {
+  dominant-baseline: central;
+  text-anchor: middle;
+  fill: var(--ink);
+  font: 700 1.125rem var(--font-sans);
+}
+.ring .ring-none { fill: var(--mute); font-weight: 400; }
+.kpis { margin-top: 0.5rem; font-size: var(--text-sm); }
+.kpis li {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.125rem 0;
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr) auto 4.5rem;
+}
+.kpis .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpis .v, .kpis .g { text-align: right; }
+.kpis .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.kpis .g { color: var(--mute); }
+.kpis .kpi-head { color: var(--mute); font-size: var(--text-xs); }
+.kpis li.none { color: var(--mute); }
+.kpis li.off .v { color: var(--warn); font-weight: 600; }
+
+/* Operator truth for the last block, in the Last events header. */
+.truth { display: inline-flex; align-items: center; gap: 0.5rem; }
+.truth:empty { display: none; }
+.truth .mute { font-size: var(--text-xs); white-space: nowrap; }
+.seg.seg-sm button {
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  font-size: var(--text-xs);
+}
+
 /* ------------------------------------------------------------- dialogs */
 
 dialog {

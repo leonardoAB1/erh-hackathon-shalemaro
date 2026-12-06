@@ -13,7 +13,8 @@ Ctrl+C sends an emergency stop.
 Each cycle is logged to ``cycles.csv``. When the truth is known, a trial
 row also goes to ``trials.csv`` for the success rate: ``--truth`` for a
 batch of one kind, or ``truth.txt`` in the monitor folder (``good`` or
-``bad``), read every cycle, to switch between batches without a restart.
+``bad``), read every cycle, to switch between batches without a restart,
+or the good/bad buttons on the block card for the last finished block.
 """
 
 import argparse
@@ -22,14 +23,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from shalemaro.bench.paths import monitor_dir
-from shalemaro.bench.trials import BAD, GOOD, Trial, log_trial
+from shalemaro.bench.trials import BAD, GOOD
 from shalemaro.config import DEFAULT_CONFIG, CellConfig, load
-from shalemaro.contracts import StationRole
+from shalemaro.hmi.truth import TRUTH_FILE, cycle_logger, truth_logger
 from shalemaro.orchestrator import (
     CycleRecord,
     Orchestrator,
     Timing,
-    log_cycle,
     log_timing,
 )
 from shalemaro.perception.cameras import (
@@ -51,19 +51,6 @@ Studio service name, a table (``[cameras.overhead]``) holds the serial and
 intrinsics. See ``perception.cameras.studio_services``."""
 
 
-TRUTH_FILE = "truth.txt"
-"""In the monitor folder: ``good`` or ``bad``, the kind of block now in
-the pick area. Overrides ``--truth``; anything else means unknown."""
-LAYOUT = "station"
-"""``Trial.layout`` of the HMI's trials."""
-BOWLS: dict[StationRole, str] = {
-    StationRole.GOOD_TRAY: GOOD,
-    StationRole.BAD_TRAY: BAD,
-    StationRole.DEFECT_TRAY: BAD,
-}
-"""Which bowl a block ends up in, from the role of its target station."""
-
-
 class StationNotWired(RuntimeError):
     pass
 
@@ -82,56 +69,6 @@ def build_station(
         return build(config, cameras, on_cycle, on_timing)
     except StationError as error:
         raise StationNotWired(str(error)) from error
-
-
-def read_truth(folder: Path, default: str | None) -> str | None:
-    """``good`` or ``bad`` from ``truth.txt`` in ``folder``, else
-    ``default``."""
-    path = folder / TRUTH_FILE
-    if not path.is_file():
-        return default
-    text = path.read_text().strip().lower()
-    return text if text in (GOOD, BAD) else None
-
-
-def trial_from_cycle(
-    record: CycleRecord, config: CellConfig, truth: str | None
-) -> Trial | None:
-    """The trial row of a finished cycle, or None when the truth or the
-    bowl is unknown."""
-    view = record.view
-    roles = {station.id: station.role for station in config.stations}
-    bowl = BOWLS.get(roles.get(view.target_station or ""))
-    if truth not in (GOOD, BAD) or bowl is None:
-        return None
-    verdict = view.verdict.value if view.verdict else bowl
-    return Trial(
-        layout=LAYOUT,
-        truth=truth,
-        verdict=verdict if verdict in (GOOD, BAD) else bowl,
-        bowl=bowl,
-        grasp_attempts=view.grasp_attempts,
-        start_utc=record.start_utc,
-        end_utc=record.end_utc,
-        predicted_type=view.defect_type or "",
-        note="asked" if record.asked else "",
-    )
-
-
-def cycle_logger(
-    folder: Path, config: CellConfig | None = None, truth: str | None = None
-) -> Callable[[CycleRecord], None]:
-    """Logs each cycle and, with ``config`` and a known truth, its trial."""
-
-    def log(record: CycleRecord) -> None:
-        log_cycle(record, folder)
-        if config is None:
-            return
-        trial = trial_from_cycle(record, config, read_truth(folder, truth))
-        if trial is not None:
-            log_trial(trial, folder)
-
-    return log
 
 
 def timing_logger(folder: Path) -> Timing:
@@ -203,6 +140,7 @@ def main() -> None:
             )
         except StationNotWired as error:
             raise SystemExit(str(error)) from None
+        orchestrator.on_truth = truth_logger(folder, config)
         metrics = MetricsSource(folder)
         extra = None
 

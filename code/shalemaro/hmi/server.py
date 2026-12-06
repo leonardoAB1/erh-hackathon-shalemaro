@@ -31,6 +31,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from shalemaro.contracts import DeviceHealth, Health, Metrics, to_jsonable
+from shalemaro.hmi.metrics import finish
 from shalemaro.orchestrator import Orchestrator
 from shalemaro.perception.cameras import CameraSource, apply_overlays
 
@@ -237,6 +238,9 @@ def create_app(
         while True:
             try:
                 metrics = await asyncio.to_thread(metrics_source.read)
+                registry = orchestrator.registry
+                if registry is not None:
+                    finish(metrics, registry.views())
             except Exception as error:  # noqa: BLE001 - keep the HMI up
                 print(f"metrics: {error}")
                 metrics = state["metrics"]

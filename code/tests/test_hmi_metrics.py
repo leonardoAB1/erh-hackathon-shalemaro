@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 
 from shalemaro.config import load
+from shalemaro.contracts import Metrics, ModelView
 from shalemaro.fsm import RunState
 from shalemaro.hmi.fake import build_fake
-from shalemaro.hmi.metrics import MetricsSource, tail_rows
+from shalemaro.hmi.metrics import TJMAX_C, MetricsSource, finish, tail_rows
 from shalemaro.perception.cameras import (
     FakeCamera,
     add_overlay,
@@ -159,3 +160,90 @@ def test_fake_run_empties_the_pick_area(tmp_path: Path) -> None:
     read = metrics.read()
     assert read.cycle_p50_s is not None
     assert any(m.model == "patchcore" for m in read.models)
+
+
+TRIALS_HEADER = (
+    "layout,truth,verdict,bowl,grasp_attempts,start_utc,end_utc,"
+    "true_type,predicted_type,note"
+)
+
+
+def trial(i: int, truth: str, verdict: str, *types: str) -> str:
+    true_type, predicted, note = (*types, "", "", "")[:3]
+    t = stamp(NOW + timedelta(seconds=i))
+    return (
+        f"station,{truth},{verdict},{verdict},1,{t},{t},"
+        f"{true_type},{predicted},{note}"
+    )
+
+
+def test_trial_rates(folder: Path) -> None:
+    write(
+        folder / "trials.csv",
+        [
+            TRIALS_HEADER,
+            trial(0, "bad", "bad", "crack", "crack"),
+            trial(1, "bad", "good", "chip", "crack"),
+            trial(2, "bad", "bad", "chip", "chip"),
+            trial(3, "bad", "bad"),
+            trial(4, "good", "good"),
+            trial(5, "good", "bad"),
+        ],
+    )
+    metrics = source(folder).read()
+    assert metrics.trials == 6
+    assert metrics.success_rate == pytest.approx(4 / 6)
+    assert metrics.escape_rate == pytest.approx(1 / 4)
+    assert metrics.overkill_rate == pytest.approx(1 / 2)
+    assert metrics.type_accuracy == pytest.approx(2 / 3)
+
+
+def test_operator_truth_replaces_the_batch_truth(folder: Path) -> None:
+    write(
+        folder / "trials.csv",
+        [
+            TRIALS_HEADER,
+            trial(0, "bad", "good"),
+            trial(0, "good", "good", "", "", "operator"),
+        ],
+    )
+    metrics = source(folder).read()
+    assert metrics.trials == 1
+    assert metrics.success_rate == 1.0
+    assert metrics.escape_rate is None
+
+
+def test_steps_and_thermal_kpis(folder: Path) -> None:
+    with (folder / "steps.csv").open("a", newline="\n") as handle:
+        for ms in STEP_MS:
+            handle.write(f"{stamp(NOW)},inspect,CPU,,{ms}\n")
+    metrics = source(folder).read()
+    assert metrics.detect_p50_ms == pytest.approx(25.0)
+    assert metrics.thermal_headroom_c == pytest.approx(TJMAX_C - 70.0)
+    card = metrics.scorecard
+    assert card is not None
+    assert card.measured > 0
+
+
+def test_first_grasp_rate(folder: Path) -> None:
+    rows = ["start_utc,end_utc,cycle,grasp_attempts,fallbacks,duration_s"]
+    for i, attempts in enumerate((1, 1, 2, 0)):
+        start = stamp(NOW + timedelta(seconds=10 * i))
+        end = stamp(NOW + timedelta(seconds=10 * i + 9))
+        rows.append(f"{start},{end},{i},{attempts},0,9")
+    write(folder / "cycles.csv", rows)
+    assert source(folder).read().first_grasp_rate == pytest.approx(2 / 3)
+
+
+def test_model_shares() -> None:
+    metrics = Metrics()
+    views = [
+        ModelView("anomaly", "patchcore", "NPU", "openvino", True),
+        ModelView("pick", "act", "GPU", "studio", True),
+        ModelView("place_good", "ik", "CPU", "ik", True),
+        ModelView("place_bad", "act_bad", "CPU", "studio", False),
+    ]
+    finish(metrics, views)
+    assert metrics.accel_share == pytest.approx(2 / 3)
+    assert metrics.openvino_share == pytest.approx(1 / 3)
+    assert metrics.scorecard is not None

@@ -58,6 +58,27 @@ export function bannerAlarm(snapshot: Snapshot | null): Alarm | undefined {
   return openAlarms(snapshot).find((a) => !a.acked)
 }
 
+// ------------------------------------------------------ operator truth
+
+/** Good and bad buttons for the last finished block: what it really was,
+ * for the escape, overkill and success rates. */
+function renderTruth(snapshot: Snapshot): void {
+  const last = snapshot.last_block
+  if (!last || !last.bowl) {
+    fieldHtml('truth', '')
+    return
+  }
+  const said = last.verdict ? ANSWER_WORDS[last.verdict] : 'No verdict'
+  const seg = (['good', 'bad'] as const).map((truth) =>
+    `<button type="button" role="radio" data-act="truth"`
+    + ` data-truth="${truth}" aria-checked="${last.truth === truth}">`
+    + `${ANSWER_WORDS[truth]}</button>`).join('')
+  fieldHtml('truth', `<span class="mute" title="Said ${escapeHtml(said)}`
+    + `, went to ${last.bowl}">Block ${last.cycle} was</span>`
+    + `<span class="seg seg-sm" role="radiogroup"`
+    + ` aria-label="What block ${last.cycle} really was">${seg}</span>`)
+}
+
 // ---------------------------------------------------------- status bar
 
 function renderStatus(snapshot: Snapshot | null, now: number): void {
@@ -407,4 +428,5 @@ export function renderSnapshot(): void {
   renderQuestion(snapshot)
   renderDeck(snapshot)
   renderEvents(snapshot)
+  renderTruth(snapshot)
 }
