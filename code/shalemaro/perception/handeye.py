@@ -53,6 +53,13 @@ class Calibration:
     world_source: str = ""
     """Where the pairs came from: gripper_tag or tape_corners."""
     created_unix: float = 0.0
+    tag_link: str = ""
+    """With ``gripper_tag``: the link the tag is fixed to."""
+    T_link_tag: Transform | None = None
+    """With ``gripper_tag``: the tag's pose in ``tag_link``, for the live
+    gripper pose and the drift check."""
+    fit_median_px: float | None = None
+    """With ``gripper_tag``: median corner reprojection error."""
 
 
 def solve_hand_eye(
@@ -152,6 +159,11 @@ def save(calibration: Calibration, path: Path | None = None) -> Path:
         },
         "world_source": calibration.world_source,
         "created_unix": calibration.created_unix,
+        "tag_link": calibration.tag_link,
+        "T_link_tag": None
+        if calibration.T_link_tag is None
+        else calibration.T_link_tag.tolist(),
+        "fit_median_px": calibration.fit_median_px,
     }
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=2)
@@ -176,4 +188,7 @@ def load(path: Path | None = None) -> Calibration | None:
         },
         world_source=data.get("world_source", ""),
         created_unix=float(data.get("created_unix", 0.0)),
+        tag_link=data.get("tag_link", ""),
+        T_link_tag=_matrix(data.get("T_link_tag")),
+        fit_median_px=data.get("fit_median_px"),
     )

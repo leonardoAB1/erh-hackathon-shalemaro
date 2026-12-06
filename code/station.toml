@@ -75,15 +75,15 @@ camera = "overhead"
 [cameras.overhead]
 serial = "243622060230"
 
-# Read the real values with `rs-enumerate-devices -c` while the camera is
-# free. Without this table the nominal D415 640x480 values are used.
-# [cameras.overhead.intrinsics]
-# fx = 613.0
-# fy = 613.0
-# cx = 320.0
-# cy = 240.0
-# width = 640
-# height = 480
+# The camera's own colour intrinsics (pyrealsense2 stream profile, no
+# streaming needed). Without this table the nominal D415 values are used.
+[cameras.overhead.intrinsics]   # D415 243622060230, read 6 Dec, no distortion
+fx = 607.045
+fy = 605.953
+cx = 312.78
+cy = 233.911
+width = 640
+height = 480
 
 [pick_area]
 # The black tape square defines world: origin at the interior corner
@@ -103,8 +103,10 @@ depth_reference = "depth/extraction/tape-reference.npz"
 [calibration]
 # The tag on the gripper, for hand-eye and the live gripper pose. Without
 # it, hand-eye touches the 4 tape corners. Id 20 sits on the side of the
-# gripper, the same 40 mm square as the plates.
+# moving jaw, the same 40 mm square as the plates. Solve with
+# python -m shalemaro.perception.handeye_tag (recorded episodes).
 gripper_tag = 20
+gripper_tag_link = "moving_jaw_so101_v1_link"
 
 [studio]            # the Studio runtime session the HMI holds during a run
 host = "localhost:7860"
