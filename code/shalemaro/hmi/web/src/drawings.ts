@@ -406,8 +406,10 @@ const SQUARE = 26
 const PLATE_DOT_R = 10
 const CAM_W = 16
 const CAM_H = 6
-const LABEL_GAP = 6
-const LABEL_BASELINE = 4
+const LABEL_GAP = 3
+const LABEL_BASELINE = 8
+/** Room under the lowest mark for its label. */
+const LABEL_ROOM = 14
 
 interface Spot {
   id: string
@@ -427,11 +429,11 @@ function spots(stations: Station[]): Spot[] {
     })
 }
 
-/** A station's label: under its mark, or above it in the lower half, so
- * it never leaves the box. */
+/** A station's label, always under its mark: the bottom strip of the
+ * box is kept free for the lowest ones, so a label never sits in the
+ * arm's way above a plate. */
 function spotLabel(x: number, y: number, half: number, text: string): string {
-  const ty = y < BOX_H / 2 ? y + half + LABEL_GAP + LABEL_BASELINE
-    : y - half - LABEL_GAP + LABEL_BASELINE
+  const ty = y + half + LABEL_GAP + LABEL_BASELINE
   return `<text x="${r1(x)}" y="${r1(ty)}" class="spot-label">`
     + `${escapeHtml(text)}</text>`
 }
@@ -475,7 +477,8 @@ export function arm(stations: Station[], at: string | null): string {
   const y0 = Math.min(...ys) - BOX_MARGIN
   const y1 = Math.max(...ys) + BOX_MARGIN
   const px = (s: { y: number }) => ((y1 - s.y) / (y1 - y0)) * BOX_W
-  const py = (s: { x: number }) => ((s.x - x0) / (x1 - x0)) * BOX_H
+  const py = (s: { x: number }) =>
+    ((s.x - x0) / (x1 - x0)) * (BOX_H - LABEL_ROOM)
   const home = all.find((s) => s.role === 'home')
   const target = all.find((s) => s.id === at) ?? home
   let body = `<rect x="0.5" y="0.5" width="${BOX_W - 1}" height="${BOX_H - 1}"`

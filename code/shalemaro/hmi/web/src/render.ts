@@ -94,10 +94,13 @@ function renderStatus(snapshot: Snapshot | null, now: number): void {
   const off = snapshot.devices.filter((d) => d.health !== 'ok')
   fieldText('devices', off.length ? `${off.length} to check` : 'All OK')
   // ISA-101: healthy devices draw nothing; only those to check get their
-  // NE 107 symbol and name.
+  // NE 107 symbol. One gets its short name too; several fit only as
+  // symbols, each with its full name in the tooltip.
+  const named = off.length === 1
   fieldHtml('device-marks', off.length
     ? off.map((d) => `<span class="ne-item">${ne107(d.health, d.name, d.text)}`
-      + `${escapeHtml(d.name)}</span>`).join('')
+      + `${named ? escapeHtml(d.name.replace(/^\w+:/, '')) : ''}</span>`)
+      .join('')
     : `${snapshot.devices.length} devices`)
 
   const stop = $('.status .stop') as HTMLButtonElement
