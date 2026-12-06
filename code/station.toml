@@ -205,7 +205,19 @@ name = "place-bin"
 kind = "classical"
 
 [models.anomaly]
-active = "patchcore"
+active = "fusion"           # Marina's YOLO + AnomalyDINO on OpenVINO, GPU
+                            # (10 ms a frame vs NPU 24, CPU 100;
+                            # anomaly-detection.md). Others selectable
+                            # from the HMI.
+
+[[models.anomaly.candidates]]
+name = "fusion"             # YOLO + AnomalyDINO, OpenVINO IRs, in-process
+kind = "fusion"
+device = "GPU"
+config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
+stream = "inspection"
+backend = "openvino"
+frames = 5                  # max over 5 gated frames (Marina's method)
 
 [[models.anomaly.candidates]]
 name = "patchcore"          # inspect camera IR, all 8 bricks
@@ -228,13 +240,14 @@ camera = "gripper"
 precision = "FP16"
 
 [[models.anomaly.candidates]]
-name = "fusion"             # YOLO + AnomalyDINO, PyTorch on CPU only
+name = "fusion-torch"       # the same in PyTorch: her .pt and .ckpt, CPU
 kind = "fusion"
 device = "CPU"
 config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 stream = "inspection"
-python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks them
-frames = 5                  # max over 5 gated frames (Marina's method)
+backend = "torch"
+python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks torch
+frames = 5
 
 [rules]
 unsure_band = 0.05
