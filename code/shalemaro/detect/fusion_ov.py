@@ -181,7 +181,10 @@ class OvScorer(_OvModel):
         import cv2
 
         h, w = self.size
-        resized = cv2.resize(crop_bgr, (w, h), interpolation=cv2.INTER_LINEAR)
+        # Shrinking: area averaging, like Anomalib's antialiased resize.
+        shrink = crop_bgr.shape[0] > h or crop_bgr.shape[1] > w
+        interp = cv2.INTER_AREA if shrink else cv2.INTER_LINEAR
+        resized = cv2.resize(crop_bgr, (w, h), interpolation=interp)
         rgb = resized[..., ::-1].transpose(2, 0, 1)[None] / PIXEL_MAX
         out = self.compiled(rgb.astype(np.float32))
         port = next(
