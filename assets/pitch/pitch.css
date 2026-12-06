@@ -196,9 +196,21 @@ p {
   transform: translateX(-50%);
   font-size: clamp(.65rem, 1.45cqw, 1.1rem);
   font-weight: bold;
+  white-space: nowrap;
 }
 
 /* The bounding boxes are relative to the 2400 by 304 cycle image. */
+.cycle-overlay-survey {
+  bottom: 40%;
+  left: 4.5%;
+  right: 89.7%;
+  border-color: #2c669b;
+  background: rgb(70 151 223 / 20%);
+  color: #214f79;
+}
+
+.cycle-overlay-survey span { bottom: calc(100% + .8em); }
+
 .cycle-overlay-pick { bottom: 27.6%; left: 18.25%; right: 55.4%; }
 
 .cycle-overlay-inspect {

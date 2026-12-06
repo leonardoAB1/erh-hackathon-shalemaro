@@ -1,8 +1,8 @@
 # Shalemaro pitch
 
 The five slides introduce the picking task and edge deployment goal, explain
-the adaptability and safety challenges and the sorting loop, highlight the VLA
-and Anomalib steps, and close with the live demo.
+the adaptability and safety challenges and the sorting loop, highlight object
+detection, VLA and Anomalib, and close with the live demo.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
@@ -24,4 +24,4 @@ footers and enable background graphics.
 
 The third and fourth slides use a left-to-right Mermaid render of the
 [Cycle state machine](../../documentation/diagrams/cycle.mmd). The fourth slide
-adds transparent VLA and Anomalib overlays.
+adds transparent overlays for object detection, VLA and Anomalib.
