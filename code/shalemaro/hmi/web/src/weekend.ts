@@ -123,6 +123,8 @@ export interface Weekend {
   build_s: number
   range: { start: number | null, end: number | null }
   tjmax_c: number
+  /** Where the days end at midnight, e.g. Europe/Zurich. */
+  timezone?: string
   series: { t: number[], kwh: number[] } & Partial<Record<string, Stats>>
   phases: Phase[]
   windows: Window[]
@@ -209,6 +211,7 @@ async function load(): Promise<void> {
     const response = await fetch('/api/weekend')
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     data = await response.json() as Weekend
+    zone = data.timezone
     error = ''
   } catch (e) {
     error = `Cannot load the weekend: ${(e as Error).message}`
@@ -231,13 +234,16 @@ export function weekendView(open: boolean): void {
 
 // ------------------------------------------------------------- helpers
 
+/** Times read in the event's time zone, whatever the browser's. */
+let zone: string | undefined
+
 function clockTime(t: number): string {
-  return new Date(t * MS_PER_S).toLocaleTimeString([], {
+  return new Date(t * MS_PER_S).toLocaleTimeString([], { timeZone: zone,
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 }
 
 function dayTime(t: number): string {
-  return new Date(t * MS_PER_S).toLocaleString([], {
+  return new Date(t * MS_PER_S).toLocaleString([], { timeZone: zone,
     weekday: 'short', hour: '2-digit', minute: '2-digit',
     hourCycle: 'h23' })
 }
@@ -712,6 +718,7 @@ const CURVE_PAD_L = 44
 const CURVE_PAD_R = 120
 const CURVE_PAD_T = 12
 const CURVE_PAD_B = 28
+const EPOCH_LABEL_GAP = 18
 
 function stat(title: string, value: string, unit: string, sub: string):
   string {
@@ -796,7 +803,7 @@ function curvesSvg(m: ModalSummary, curved: ModalRun[]): string {
   })
   return `<svg class="wk-curves" viewBox="0 0 ${CURVE_W} ${CURVE_H}"`
     + ' role="img" aria-label="Validation action error per epoch">'
-    + `${grid}${marks}<text class="wk-axis" x="${right + 8}"`
+    + `${grid}${marks}<text class="wk-axis" x="${right + EPOCH_LABEL_GAP}"`
     + ` y="${CURVE_H - 8}">epoch</text></svg>`
 }
 
@@ -879,8 +886,11 @@ export function renderWeekend(): void {
   fieldHtml('wk-modal', modalHtml(data.modal))
   fieldHtml('wk-latency', latencyHtml(data.latency))
   fieldHtml('wk-built', `Built from the station logs at `
-    + `${escapeHtml(new Date(data.generated_utc).toLocaleString())} in `
-    + `${fmt(data.build_s, 2)} s. Days are UTC. Hover a chart to read it.`)
+    + `${escapeHtml(new Date(data.generated_utc).toLocaleString([],
+      { timeZone: zone }))} in `
+    + `${fmt(data.build_s, 2)} s. Times and days in `
+    + `${escapeHtml(zone ?? 'local time')}.`
+    + ' Hover a chart to read it.')
   if (!bound) {
     bound = true
     timeline.addEventListener('pointermove', hover)

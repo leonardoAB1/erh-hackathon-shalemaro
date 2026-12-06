@@ -19,7 +19,8 @@ from shalemaro.bench.weekend import (
 )
 from shalemaro.hmi.fake_weekend import write_fake_weekend
 
-SAT = datetime(2026, 12, 5, 23, 58, tzinfo=UTC)
+SAT = datetime(2026, 12, 5, 22, 58, tzinfo=UTC)
+"""23:58 in Zurich: two minutes before the day ends there."""
 HEADER = (
     "time_utc,energy_j_package-0,power_w_package-0,"
     "temp_c_coretemp_package_id_0,cpu_util_pct,gpu_freq_mhz_card1,"
@@ -121,6 +122,9 @@ def test_phases_and_story_per_day(root: Path) -> None:
     assert sat["kpis"]["npu_busy_pct"] == 0
     assert sun["kpis"]["npu_busy_pct"] == 50
     assert sat["title"] == "Sat 5 Dec"
+    zurich_midnight = datetime(2026, 12, 5, 23, 0, tzinfo=UTC).timestamp()
+    assert sat["end"] == sun["start"] == zurich_midnight
+    assert data["timezone"] == "Europe/Zurich"
 
 
 def test_scorecard_from_logs(root: Path) -> None:
@@ -170,7 +174,7 @@ def test_training_jobs_and_models_from_studio(root: Path) -> None:
     payload = json.dumps({"model_name": "ACT", "remote_job_id": {"x": 1}})
     db.execute(
         "insert into jobs values ('j1', 'training', 'completed',"
-        " '2026-12-05 22:00:00', '2026-12-06 00:00:00', ?)",
+        " '2026-12-05 21:00:00', '2026-12-05 23:00:00', ?)",
         (payload,),
     )
     db.commit()
