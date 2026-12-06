@@ -17,6 +17,9 @@ packages = ["shalemaro"]
 [tool.ruff]
 line-length = 80
 src = ["."]
+# Marina's training and fusion scripts, kept as she wrote them so her
+# later pushes merge cleanly. Code the demo relies on moves into shalemaro/.
+extend-exclude = ["models/anomaly_detection"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

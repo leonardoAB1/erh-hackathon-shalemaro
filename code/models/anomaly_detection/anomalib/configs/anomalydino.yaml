@@ -1,0 +1,25 @@
+# AnomalyDINO
+# PatchCore idea with DINOv2 ViT features. Strong in FEW-SHOT (works with ~1-16 good images).
+# masking: ignore background patches (useful if crops contain much table). Laptop: YES (small ViT).
+#
+# accelerator: auto picks mps on a Mac; if a model errors on mps, set cpu.
+# image_size: crops are resized to this inside the model (train AND test).
+model:
+  name: AnomalyDINO
+  image_size: 256
+  params:
+    encoder_name: vit_small_patch14_dinov2
+    num_neighbours: 1
+    masking: false
+    # Keep 10% of the good patches. All 364 train crops at once do not fit in the Mac GPU
+    # when every patch is compared at validation time.
+    coreset_subsampling: true
+    sampling_ratio: 0.1
+trainer:
+  max_epochs: 1
+  accelerator: auto
+data:
+  train_batch_size: 16
+  eval_batch_size: 4
+  num_workers: 0
+  seed: 0
