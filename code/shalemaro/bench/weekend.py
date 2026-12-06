@@ -23,7 +23,8 @@ optional:
 
 Output: series, phases (recording, training, policy runs, closed loop),
 story numbers and a judging scorecard (``bench/scorecard.py``) for the whole
-weekend and each UTC day, training curves, anomaly results and latency.
+weekend and each local day (``LOCAL_ZONE``, Zurich), training curves,
+anomaly results and latency.
 Times are UTC epoch seconds. A missing or broken source leaves its section
 empty; building never raises on bad data.
 """
@@ -40,9 +41,10 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from shalemaro.bench.paths import data_dir
 from shalemaro.bench.scorecard import score
@@ -67,6 +69,19 @@ RESULTS_DEPTH = 3
 MINUTE_S = 60
 HOUR_S = 3600.0
 DAY = timedelta(days=1)
+LOCAL_ZONE = "Europe/Zurich"
+"""Days and their scorecards end at local midnight where the event is."""
+WINTER_OFFSET = timedelta(hours=1)
+"""Zurich in December, for a system without a time zone database."""
+
+
+def local_zone() -> tzinfo:
+    try:
+        return ZoneInfo(LOCAL_ZONE)
+    except ZoneInfoNotFoundError:
+        return timezone(WINTER_OFFSET, "CET")
+
+
 J_PER_KWH = 3.6e6
 PERCENT = 100.0
 TJMAX_C = 100.0
@@ -985,23 +1000,21 @@ def _loop_power(
     return sum(s[SUM] for s in stats) / count if count else None
 
 
-def _days(src: Sources) -> list[float]:
-    """Midnight UTC of each day with any data, as epoch seconds."""
+def _days(src: Sources, zone: tzinfo) -> list[date]:
+    """Each local day with any data."""
     times = list(src.buckets)
     times += [e.start for e in src.episodes]
     times += [c.start for c in src.cycles]
     times += [r.start for r in src.runs]
-    days = {
-        datetime.fromtimestamp(t, UTC)
-        .replace(hour=0, minute=0, second=0, microsecond=0)
-        .timestamp()
-        for t in times
-    }
-    return sorted(days)
+    return sorted({datetime.fromtimestamp(t, zone).date() for t in times})
 
 
-def _day_title(midnight: float) -> str:
-    day = datetime.fromtimestamp(midnight, UTC)
+def _midnight(day: date, zone: tzinfo) -> float:
+    """Local midnight starting ``day`` as epoch seconds (DST safe)."""
+    return datetime(day.year, day.month, day.day, tzinfo=zone).timestamp()
+
+
+def _day_title(day: date) -> str:
     return f"{day:%a} {day.day} {day:%b}"
 
 
@@ -1079,14 +1092,17 @@ def build(root: Path, buckets: MonitorBuckets | None = None) -> dict:
             **window(src, None, None),
         }
     ]
-    for midnight in _days(src):
+    zone = local_zone()
+    for day in _days(src, zone):
+        start = _midnight(day, zone)
+        end = _midnight(day + DAY, zone)
         windows.append(
             {
-                "key": datetime.fromtimestamp(midnight, UTC).date().isoformat(),
-                "title": _day_title(midnight),
-                "start": midnight,
-                "end": midnight + DAY.total_seconds(),
-                **window(src, midnight, midnight + DAY.total_seconds()),
+                "key": day.isoformat(),
+                "title": _day_title(day),
+                "start": start,
+                "end": end,
+                **window(src, start, end),
             }
         )
     times = sorted(buckets.buckets)
@@ -1099,6 +1115,7 @@ def build(root: Path, buckets: MonitorBuckets | None = None) -> dict:
         "build_s": round(time.perf_counter() - started, 3),
         "range": {"start": first, "end": last},
         "tjmax_c": TJMAX_C,
+        "timezone": LOCAL_ZONE,
         "series": series(buckets.buckets),
         "phases": [asdict(p) for p in phases],
         "windows": windows,
