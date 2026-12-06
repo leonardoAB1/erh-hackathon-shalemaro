@@ -9,6 +9,7 @@ import {
   setupDialogs, strategyArgs,
 } from './dialogs'
 import { $, $$, setAttr } from './dom'
+import { renderModels } from './models'
 import { recordMetrics, renderPerformance } from './perf'
 import { bannerAlarm, renderShell, renderSnapshot } from './render'
 import { state, type View } from './state'
@@ -38,6 +39,7 @@ function schedule(part: keyof typeof dirty): void {
     }
     if (state.view === 'performance' && (todo.metrics || todo.snapshot)) {
       renderPerformance()
+      renderModels()
     }
   })
 }
@@ -112,6 +114,8 @@ function act(el: HTMLElement): void {
       return send('answer', { answer: data.answer })
     case 'device':
       return send('set_device', { model: data.model, device: data.device })
+    case 'model':
+      return send('swap_model', { task: data.task, model: data.model })
     case 'events-all':
       state.allEvents = !state.allEvents
       el.textContent = state.allEvents ? 'Fewer' : 'All'

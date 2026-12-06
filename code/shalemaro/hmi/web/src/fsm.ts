@@ -20,6 +20,7 @@ export const ALLOWED: Record<Command, RunState[]> = {
   answer: ['running'],
   set_strategy: ['idle', 'stopped', 'held'],
   set_device: ['idle', 'stopped'],
+  swap_model: ['idle', 'stopped', 'held'],
   bind_tag: ['idle', 'stopped'],
 }
 
@@ -35,6 +36,7 @@ export const WHY_NOT: Record<Command, string> = {
   answer: 'No question is open',
   set_strategy: 'Pause or stop the run first',
   set_device: 'Stop the run first',
+  swap_model: 'Pause or stop the run first',
   bind_tag: 'Stop the run first',
 }
 
