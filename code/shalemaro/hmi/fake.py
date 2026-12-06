@@ -94,11 +94,19 @@ FAKE_TYPE_ACCURACY = 0.7
 """Rates shown until the operator gives a truth on the fake run."""
 FAKE_SOFTWARE = {"openvino": "fake", "devices": "CPU, GPU, NPU"}
 FAKE_MODELS = (
-    ModelMetric("pick", "GPU", "FP16", "3x480x640", 41.0, 40.0, 48.0, 1),
+    ModelMetric("act_pick", "GPU", "FP16", "3x480x640", 24.0, 23.0, 29.0, 1),
+    ModelMetric("act_sort", "GPU", "FP16", "3x480x640", 22.0, 21.0, 27.0, 1),
     ModelMetric("identify", "CPU", "FP32", "3x224x224", 3.1, 3.0, 4.2, 1),
     ModelMetric("tags", "CPU", "FP32", "1x480x640", 6.5, 6.2, 8.0, 1),
+    ModelMetric("act_pick", "CPU", "FP32", "3x480x640", 96.0, 94.0, 110.0, 1),
+    ModelMetric("act_pick", "NPU", "INT8", "3x480x640", 31.0, 30.0, 36.0, 1),
+    ModelMetric("act_sort", "CPU", "FP32", "3x480x640", 88.0, 86.0, 99.0, 1),
+    ModelMetric("act_sort", "NPU", "INT8", "3x480x640", 29.0, 28.0, 33.0, 1),
 )
-"""Models the fake run does not time itself."""
+"""Models the fake run does not time itself, the active device first, so
+the HMI can compare devices offline."""
+DETECT_SLOWDOWN = {"NPU": 1.0, "GPU": 1.3, "CPU": 3.5}
+"""Fake detector latency per device, relative to the NPU."""
 
 
 def survey_preview(config: CellConfig) -> Overlay:
@@ -196,7 +204,8 @@ class FakeCell:
             model=model,
             device=device,
             precision="FP16",
-            latency_ms=self.rng.uniform(*DETECT_MS),
+            latency_ms=self.rng.uniform(*DETECT_MS)
+            * DETECT_SLOWDOWN.get(device, 1.0),
         )
 
     def emergency_stop(self) -> None:
@@ -388,6 +397,8 @@ class FakeMetricsSource:
 
     folder: Path
     clock: Callable[[], float] = time.monotonic
+    detector_device: Callable[[], str] | None = None
+    """The device the detector runs on now, to pick its timing."""
 
     def read(self) -> Metrics:
         metrics = MetricsSource(self.folder, with_software=False).read()
@@ -404,8 +415,11 @@ class FakeMetricsSource:
             metrics.energy_per_block_j = metrics.power_w * metrics.cycle_p50_s
         metrics.models = list(FAKE_MODELS) + metrics.models
         metrics.software = dict(FAKE_SOFTWARE)
+        device = self.detector_device() if self.detector_device else None
+        timed = [m for m in metrics.models if m.model == FAKE_DETECTOR]
         detector = next(
-            (m for m in metrics.models if m.model == FAKE_DETECTOR), None
+            (m for m in timed if m.device == device),
+            timed[0] if timed else None,
         )
         if detector is not None:
             metrics.detect_p50_ms = detector.p50_ms
@@ -534,4 +548,8 @@ def build_fake(
         bench=FakeBench(rng),
         truth=TruthFile(folder),
     )
-    return orchestrator, cell, FakeMetricsSource(folder)
+    metrics = FakeMetricsSource(
+        folder,
+        detector_device=lambda: registry.active(Task.ANOMALY).device,
+    )
+    return orchestrator, cell, metrics
