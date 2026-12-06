@@ -13,6 +13,7 @@ import { renderModels } from './models'
 import { recordMetrics, renderPerformance } from './perf'
 import { bannerAlarm, renderShell, renderSnapshot } from './render'
 import { state, type View } from './state'
+import { renderTests, setupTests, testAct } from './tests'
 import type { Command } from './types'
 import { Link } from './ws'
 
@@ -36,6 +37,7 @@ function schedule(part: keyof typeof dirty): void {
       renderCameras()
       renderStation()
       if (state.view === 'alarms') renderAlarms()
+      if (state.view === 'tests') renderTests()
     }
     if (state.view === 'performance' && (todo.metrics || todo.snapshot)) {
       renderPerformance()
@@ -138,6 +140,10 @@ function act(el: HTMLElement): void {
       if (args) send('bind_tag', args)
       return
     }
+    case 'test':
+    case 'recalibrate':
+    case 'install':
+      return testAct(el, send)
     case 'show-camera': {
       const cam = state.snapshot?.stations
         .find((s) => s.id === state.openStation)?.camera
@@ -176,6 +182,7 @@ document.addEventListener('keydown', (event) => {
 
 buildCameras()
 setupDialogs(() => schedule('snapshot'))
+setupTests(send)
 updateThemeLabel()
 renderShell()
 setInterval(() => {

@@ -13,7 +13,8 @@ export type Step =
 export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
-  | 'bind_tag' | 'take_over'
+  | 'bind_tag' | 'take_over' | 'run_test' | 'recalibrate'
+  | 'install_calibration'
 
 export interface Pose {
   frame: string
@@ -179,7 +180,54 @@ export interface Snapshot {
   devices: DeviceHealth[]
   metrics: Metrics | null
   models: ModelView[]
+  tests: TestsView
   version: number
+}
+
+export interface CalibrationView {
+  present: boolean
+  source: string
+  created_unix: number
+  fit_median_px: number | null
+  rms_mm: number | null
+}
+
+export interface TestResult {
+  name: string
+  ok: boolean
+  message: string
+  time_unix: number
+  duration_s: number | null
+  reach_error_mm: number | null
+  tag_gap_mm: number | null
+}
+
+export interface EpisodeView {
+  episode: number
+  frames: number
+  held_out_median_px: number
+  base_shift_mm: number
+}
+
+export interface RecalView {
+  stage: 'idle' | 'running' | 'done' | 'failed'
+  detail: string
+  dataset: string
+  frames: number
+  median_px: number | null
+  p90_px: number | null
+  episodes: EpisodeView[]
+  base_shift_mm: number | null
+  base_turn_deg: number | null
+  installable: boolean
+}
+
+export interface TestsView {
+  calibration: CalibrationView
+  last: TestResult | null
+  recal: RecalView
+  running: string
+  available: boolean
 }
 
 export interface Ack {

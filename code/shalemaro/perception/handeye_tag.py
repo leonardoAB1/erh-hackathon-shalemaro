@@ -367,13 +367,18 @@ def check_episodes(
     camera: NDArray[np.float64],
     size_m: float,
     full: TagFit,
+    max_episodes: int | None = None,
 ) -> list[EpisodeCheck]:
-    """Refit with each episode left out; score it on that episode."""
+    """Refit with each episode left out; score it on that episode. With
+    ``max_episodes``, only the last that many episodes are left out."""
     poses = link_poses(kinematics, frames.q)
     start = np.r_[_params(full.T_cam_base), _params(full.T_link_tag)]
     base = invert(full.T_cam_base)[:3, 3]
     checks = []
-    for episode in np.unique(frames.episode):
+    episodes = np.unique(frames.episode)
+    if max_episodes is not None:
+        episodes = episodes[-max_episodes:]
+    for episode in episodes:
         test = np.where(frames.episode == episode)[0]
         train = np.where(frames.episode != episode)[0][::CHECK_SUBSAMPLE]
         if len(train) < 2:
@@ -497,13 +502,78 @@ def world_from_overhead(
     return result.T_world_cam
 
 
-def _main() -> None:
-    from shalemaro import config as cell_config
-    from shalemaro.perception import handeye
+@dataclass
+class RowsFit:
+    """A fit from an ``extract`` file, with its checks."""
+
+    fit: TagFit
+    checks: list[EpisodeCheck]
+    link: str
+    tag: int
+    episodes: int
+
+
+def fit_rows(
+    rows: Path,
+    config: CellConfig,
+    check: bool = True,
+    max_episodes: int | None = None,
+) -> RowsFit:
+    """Load the still frames of the gripper tag from ``rows``, fit, and
+    (with ``check``) leave episodes out. Raises ``ValueError`` with a
+    message for the operator when it cannot."""
     from shalemaro.perception.intrinsics import load_intrinsics
     from shalemaro.perception.survey import gripper_tag_id
     from shalemaro.policy.joints import ArmJoints
     from shalemaro.policy.kinematics import BASE_LINK, Kinematics
+
+    tag = gripper_tag_id(config)
+    if tag is None:
+        raise ValueError("station.toml: set [calibration] gripper_tag")
+    link = config.raw.get("calibration", {}).get("gripper_tag_link", JAW_LINK)
+    arm = ArmJoints.from_config(config.raw["arm"])
+
+    def to_radians(robot: dict[str, float]) -> NDArray[np.float64]:
+        gripper = arm.maps["gripper"].to_rad(robot["gripper.pos"])
+        return np.r_[arm.to_radians(robot), gripper]
+
+    plates = [s.tag for s in config.stations if s.tag is not None]
+    frames = load_rows(
+        rows, to_radians, tag, reference_tag=plates[0] if plates else None
+    )
+    camera = load_intrinsics(config, "overhead").matrix()
+    kinematics = Kinematics(base=BASE_LINK, tip=link)
+    size = config.tag_size_m
+    full = fit(frames, kinematics, camera, size)
+    checks = (
+        check_episodes(frames, kinematics, camera, size, full, max_episodes)
+        if check
+        else []
+    )
+    return RowsFit(full, checks, link, tag, len(np.unique(frames.episode)))
+
+
+def calibration_from_fit(fitted: RowsFit, T_world_cam: Transform):  # noqa: ANN201
+    """A ``handeye.Calibration`` from a fit and the overhead camera pose
+    in world."""
+    from shalemaro.perception import handeye
+
+    full = fitted.fit
+    return handeye.Calibration(
+        T_world_base=world_base(T_world_cam, full.T_cam_base),
+        pairs=full.frames,
+        T_world_cam={"overhead": T_world_cam},
+        world_source="gripper_tag",
+        tag_link=fitted.link,
+        T_link_tag=full.T_link_tag,
+        fit_median_px=full.median_px,
+        created_unix=time.time(),
+    )
+
+
+def _main() -> None:
+    from shalemaro import config as cell_config
+    from shalemaro.perception import handeye
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -525,44 +595,31 @@ def _main() -> None:
         return
 
     config = cell_config.load()
-    tag = gripper_tag_id(config)
-    if tag is None:
-        raise SystemExit("station.toml: set [calibration] gripper_tag")
-    link = config.raw.get("calibration", {}).get("gripper_tag_link", JAW_LINK)
-    arm = ArmJoints.from_config(config.raw["arm"])
-
-    def to_radians(robot: dict[str, float]) -> NDArray[np.float64]:
-        gripper = arm.maps["gripper"].to_rad(robot["gripper.pos"])
-        return np.r_[arm.to_radians(robot), gripper]
-
-    plates = [s.tag for s in config.stations if s.tag is not None]
-    frames = load_rows(
-        args.rows, to_radians, tag, reference_tag=plates[0] if plates else None
-    )
-    camera = load_intrinsics(config, "overhead").matrix()
-    kinematics = Kinematics(base=BASE_LINK, tip=link)
-    size = config.tag_size_m
+    try:
+        fitted = fit_rows(args.rows, config, check=args.check)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    full = fitted.fit
     print(
-        f"{len(frames)} still frames of tag {tag} in "
-        f"{len(np.unique(frames.episode))} episodes"
+        f"{full.frames} still frames of tag {fitted.tag} in "
+        f"{fitted.episodes} episodes"
     )
-    full = fit(frames, kinematics, camera, size)
     base = invert(full.T_cam_base)[:3, 3]
     print(
         f"fit: median {full.median_px:.2f} px, p90 {full.p90_px:.2f} px, "
         f"base in camera {np.round(base, 3)} m"
     )
     print(
-        f"tag centre in {link}: {np.round(full.T_link_tag[:3, 3] * 1000, 1)} mm"
+        f"tag centre in {fitted.link}: "
+        f"{np.round(full.T_link_tag[:3, 3] * 1000, 1)} mm"
     )
-    if args.check:
-        for c in check_episodes(frames, kinematics, camera, size, full):
-            print(
-                f"episode {c.episode} left out ({c.frames} frames): "
-                f"held-out median {c.held_out_median_px:.2f} px, "
-                f"p90 {c.held_out_p90_px:.2f} px, "
-                f"base moves {c.base_shift_m * 1000:.1f} mm"
-            )
+    for c in fitted.checks:
+        print(
+            f"episode {c.episode} left out ({c.frames} frames): "
+            f"held-out median {c.held_out_median_px:.2f} px, "
+            f"p90 {c.held_out_p90_px:.2f} px, "
+            f"base moves {c.base_shift_m * 1000:.1f} mm"
+        )
     if not args.save:
         return
     if args.color is None or args.depth is None:
@@ -570,17 +627,7 @@ def _main() -> None:
     T_world_cam = world_from_overhead(args.color, args.depth, config)
     if T_world_cam is None:
         raise SystemExit("the taped square was not found: no world frame")
-    saved = handeye.Calibration(
-        T_world_base=world_base(T_world_cam, full.T_cam_base),
-        pairs=full.frames,
-        T_world_cam={"overhead": T_world_cam},
-        world_source="gripper_tag",
-        tag_link=link,
-        T_link_tag=full.T_link_tag,
-        fit_median_px=full.median_px,
-        created_unix=time.time(),
-    )
-    print(f"saved {handeye.save(saved)}")
+    print(f"saved {handeye.save(calibration_from_fit(fitted, T_world_cam))}")
 
 
 if __name__ == "__main__":

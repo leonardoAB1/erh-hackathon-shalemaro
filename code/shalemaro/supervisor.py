@@ -151,6 +151,16 @@ class Supervisor:
         self._queue = self.order(ctx.step, skip_learned)
         self._next(now)
 
+    def begin_skill(self, skill: Skill, ctx: CycleContext, now: float) -> None:
+        """Run one skill for the step, with no fallback: a test from the
+        HMI. Cancel, the monitors and the step's timeout work as in
+        ``begin``."""
+        self.cancel()
+        self._ctx = ctx
+        self._attempts = []
+        self._queue = [skill]
+        self._next(now)
+
     def _next(self, now: float) -> None:
         self._current = self._queue.pop(0) if self._queue else None
         if self._current is not None and self._ctx is not None:

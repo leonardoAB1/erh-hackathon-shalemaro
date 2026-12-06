@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from shalemaro import cell_tests
 from shalemaro.bench.paths import monitor_dir
 from shalemaro.bench.timing import STEP_COLUMNS, STEPS_FILE, append_row
 from shalemaro.config import OPERATOR_ID, CellConfig, Rules
@@ -41,6 +42,8 @@ from shalemaro.contracts import (
     StepView,
     Strategy,
     StrategyMode,
+    TestResult,
+    TestsView,
     Verdict,
 )
 from shalemaro.detect.result import GOOD, DefectResult
@@ -199,6 +202,7 @@ class Orchestrator:
         on_timing: Timing | None = None,
         on_set_device: Callable[[str, str], bool] | None = None,
         registry: Registry | None = None,
+        bench: cell_tests.TestBench | None = None,
     ) -> None:
         self.config = config
         self.rules: Rules = config.rules
@@ -208,6 +212,11 @@ class Orchestrator:
         self.on_timing = on_timing
         self.on_set_device = on_set_device
         self.registry = registry
+        self.bench = bench
+        self.last_test: TestResult | None = None
+        self._test = ""
+        self._test_skill: Skill | None = None
+        self._test_started = 0.0
         self.stations: dict[str, Station] = {s.id: s for s in config.stations}
         self.supervisor = Supervisor(
             chains={
@@ -315,6 +324,11 @@ class Orchestrator:
         self._new_cycle()
 
     def _cmd_pause(self) -> None:
+        if self._test:
+            self.supervisor.cancel()
+            self._motion = False
+            self._end_test(False, "Paused: the arm holds where it is")
+            return
         self.supervisor.cancel()
         self._resume_step = self.step
         self._motion = False
@@ -333,6 +347,7 @@ class Orchestrator:
         self._enter(step)
 
     def _cmd_stop(self) -> None:
+        self._abort_test("Stopped by the operator")
         self.supervisor.cancel()
         self.question = None
         self.cause = "Stopped by the operator"
@@ -343,6 +358,7 @@ class Orchestrator:
         self._enter_motion(Step.HOME)
 
     def _cmd_estop(self) -> None:
+        self._abort_test("Emergency stop")
         self.supervisor.cancel()
         self._motion = False
         self.question = None
@@ -504,6 +520,223 @@ class Orchestrator:
         station.defect_type = defect_type
         return None
 
+    # --- tests from the HMI (``cell_tests``) ---------------------------
+
+    def _cmd_run_test(
+        self, test: str, target: str | None = None
+    ) -> tuple[bool, str] | None:
+        """Run one test (``cell_tests``). ``target`` is a station id for the
+        hover test."""
+        if self.bench is None:
+            return False, "Tests are not available"
+        try:
+            if test == cell_tests.CALIB_CHECK:
+                self._check_calibration()
+                return None
+            if test not in cell_tests.MOTION_TESTS:
+                return False, f"Unknown test {test!r}"
+            self._start_test(test, target)
+        except Exception as error:  # noqa: BLE001 - shown on the panel
+            self._test_result(test, False, str(error))
+            return False, str(error)
+        return None
+
+    def _cmd_recalibrate(self) -> tuple[bool, str] | None:
+        if self.bench is None:
+            return False, "Tests are not available"
+        try:
+            self.bench.recalibrate()
+        except cell_tests.TestError as error:
+            return False, str(error)
+        self._event(EventKind.RUN, "Recalibration started")
+        return None
+
+    def _cmd_install_calibration(self) -> tuple[bool, str] | None:
+        if self.bench is None:
+            return False, "Tests are not available"
+        try:
+            done = self.bench.install()
+        except cell_tests.TestError as error:
+            return False, str(error)
+        self._event(EventKind.RUN, done)
+        return None
+
+    def _check_calibration(self) -> None:
+        assert self.bench is not None
+        start = self.clock()
+        gap = self.bench.tag_gap_m()
+        ok = gap <= cell_tests.GAP_OK_M
+        self._test_result(
+            cell_tests.CALIB_CHECK,
+            ok,
+            f"Gripper tag {gap * MS_PER_S:.0f} mm from where FK puts it",
+            duration_s=self.clock() - start,
+            tag_gap_mm=gap * MS_PER_S,
+        )
+
+    def _start_test(self, name: str, target: str | None) -> None:
+        """Start a motion test as a one-step run of its own."""
+        assert self.bench is not None
+        step = cell_tests.MOTION_TESTS[name]
+        skill: Skill | None = None
+        station: Station | None = None
+        block: Block | None = None
+        pose: Pose | None = None
+        if name == cell_tests.HOVER:
+            station = self._hover_station(target)
+            pose = station.pose
+            skill = self.bench.hover_skill()
+        elif name == cell_tests.PICK:
+            block = self._test_block()
+            station = self._by_role(StationRole.PICK_AREA)
+            pose = block.pose
+        elif name in cell_tests.PLACE_ROLES:
+            station = self._by_role(cell_tests.PLACE_ROLES[name])
+            if station is None or station.pose is None:
+                raise cell_tests.TestError("That tray has not been seen yet")
+            pose = station.pose
+        else:
+            station = self._by_role(StationRole.HOME)
+        if step not in self.supervisor.chains:
+            raise cell_tests.TestError(f"No skill for {step.value}")
+        self._clear_cycle()
+        self._clear_alarms()
+        self.cause = ""
+        self.mode = Mode.STEP
+        self.run_state = RunState.RUNNING
+        self.step = step
+        self.block = block
+        if step is Step.PLACE:
+            self.target = station
+        self._test = name
+        self._test_started = self.clock()
+        self._views[step] = StepView(
+            step, station.id if station else "", StationStatus.ACTIVE
+        )
+        self._event(EventKind.RUN, f"Test started: {name}")
+        ctx = CycleContext(step, block, station, pose)
+        self._motion = True
+        if skill is not None:
+            self._test_skill = skill
+            self.supervisor.begin_skill(skill, ctx, self.clock())
+        else:
+            self._warm_models()
+            self._use_registry(step)
+            self.supervisor.begin(ctx, self.clock())
+        current = self.supervisor.current
+        view = self._views[step]
+        if current is not None:
+            view.strategy = current.strategy
+            view.skill = current.name
+            view.device = current.device
+
+    def _hover_station(self, target: str | None) -> Station:
+        station = self.stations.get(target or "")
+        if station is None:
+            station = self._by_role(StationRole.PICK_AREA)
+        if station is None or station.role not in cell_tests.HOVER_ROLES:
+            raise cell_tests.TestError("Choose the pick area or a tray")
+        if station.pose is None:
+            self._survey_for_test()
+        if station.pose is None:
+            raise cell_tests.TestError(f"{station.label} not seen")
+        return station
+
+    def _test_block(self) -> Block:
+        survey = self._survey_for_test()
+        if not survey.blocks:
+            raise cell_tests.TestError("No block in the pick area")
+        return survey.blocks[0]
+
+    def _survey_for_test(self) -> Survey:
+        """A survey that updates the stations, outside a cycle."""
+        survey = self.cell.survey()
+        for station in self.stations.values():
+            if station.tag is not None:
+                pose = survey.tags.get(station.tag)
+                station.seen = pose is not None
+                station.pose = pose or station.pose
+            elif station.role is StationRole.PICK_AREA:
+                station.seen = survey.pick_area is not None
+                station.pose = survey.pick_area or station.pose
+                station.count = len(survey.blocks)
+        return survey
+
+    def _after_test(self, outcome: Outcome) -> None:
+        last = outcome.last
+        skill = self._test_skill
+        reach = getattr(skill, "reach_error_m", None)
+        gap = getattr(skill, "tag_gap_m", None)
+        if outcome.ok:
+            message = "Done"
+            if reach is not None:
+                message = f"Reached within {reach * MS_PER_S:.0f} mm"
+        else:
+            reason = (
+                last.status.reason.value if last and last.status.reason else ""
+            )
+            detail = last.status.detail if last else ""
+            message = f"Failed: {reason} {detail}".strip()
+        self._end_test(
+            outcome.ok,
+            message,
+            reach_error_mm=None if reach is None else reach * MS_PER_S,
+            tag_gap_mm=None if gap is None else gap * MS_PER_S,
+        )
+
+    def _end_test(self, ok: bool, message: str, **figures: Any) -> None:
+        name = self._test
+        if self.step is not None:
+            view = self._views.get(self.step)
+            if view is not None:
+                view.status = StationStatus.DONE
+        self._test_result(
+            name,
+            ok,
+            message,
+            duration_s=self.clock() - self._test_started,
+            **figures,
+        )
+        self._test = ""
+        self._test_skill = None
+        self.run_state = RunState.STOPPED
+        self.cause = f"Test {name}: {message}"
+        self.step = None
+
+    def _abort_test(self, why: str) -> None:
+        """A test interrupted by Stop, Emergency stop or a fault: record
+        it. The caller goes on with its usual handling."""
+        if not self._test:
+            return
+        self._test_result(
+            self._test,
+            False,
+            why,
+            duration_s=self.clock() - self._test_started,
+        )
+        self._test = ""
+        self._test_skill = None
+
+    def _test_result(
+        self, name: str, ok: bool, message: str, **figures: Any
+    ) -> None:
+        self.last_test = TestResult(name, ok, message, time.time(), **figures)
+        self._event(
+            EventKind.RUN if ok else EventKind.ALARM,
+            f"Test {name}: {message}",
+        )
+
+    def _tests_view(self) -> TestsView:
+        if self.bench is None:
+            return TestsView()
+        return TestsView(
+            calibration=self.bench.calibration(),
+            last=self.last_test,
+            recal=self.bench.recalibration(),
+            running=self._test,
+            available=True,
+        )
+
     # --- run layer ----------------------------------------------------
 
     def _hold(self, key: str, text: str, action: str, resume: Step) -> None:
@@ -522,6 +755,7 @@ class Orchestrator:
                 station.status = StationStatus.HELD
 
     def _fault(self, error: Exception) -> None:
+        self._abort_test(f"Fault: {error}")
         self.supervisor.cancel()
         self._motion = False
         self.run_state = RunState.FAULTED
@@ -652,7 +886,10 @@ class Orchestrator:
                 outcome = self.supervisor.tick(now)
                 if outcome is not None:
                     self._motion = False
-                    self._after_motion(self.step, outcome)
+                    if self._test:
+                        self._after_test(outcome)
+                    else:
+                        self._after_motion(self.step, outcome)
                 return
             self._run(self.step)
         except Exception as error:  # noqa: BLE001 - any device error faults
@@ -953,6 +1190,7 @@ class Orchestrator:
             devices=list(self.devices),
             metrics=self.metrics,
             models=self.registry.views() if self.registry else [],
+            tests=self._tests_view(),
         )
 
 

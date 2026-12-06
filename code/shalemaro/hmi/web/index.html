@@ -136,6 +136,10 @@
         <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg>
         Performance
       </button>
+      <button type="button" data-act="view" data-view="tests">
+        <svg class="icon" aria-hidden="true"><use href="#i-wrench"/></svg>
+        Tests
+      </button>
       <button type="button" data-act="view" data-view="alarms">
         <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
         Alarms <span class="rail-count" data-f="rail-alarms" hidden></span>
@@ -249,6 +253,60 @@
             <p class="software mute small" data-f="software"></p>
           </section>
 
+          <section class="view view-tests" aria-label="Tests">
+            <p class="mute" data-f="tests-why"></p>
+            <section class="card">
+              <h2 class="card-title">Calibration</h2>
+              <p data-f="calib-line"></p>
+              <div class="test-row">
+                <button type="button" class="btn" data-act="test"
+                  data-test="calib_check">Check calibration</button>
+                <button type="button" class="btn" data-act="recalibrate">
+                  Recalibrate from the newest recording</button>
+              </div>
+              <p class="small" data-f="recal-line"></p>
+              <div class="table-scroll">
+                <table class="table">
+                  <thead><tr><th>Episode left out</th><th>Frames</th>
+                    <th>Held-out error</th><th>Base moves</th></tr></thead>
+                  <tbody data-f="recal-episodes"></tbody>
+                </table>
+              </div>
+              <div class="test-row">
+                <button type="button" class="btn primary"
+                  data-act="install">Install this calibration</button>
+              </div>
+            </section>
+            <section class="card">
+              <h2 class="card-title">Move the arm</h2>
+              <p class="mute small">Each test asks before the arm moves.
+                Stop and Emergency stop work as in a run.</p>
+              <div class="test-row">
+                <select data-f="hover-target" aria-label="Hover above">
+                  <option value="pick_area">Pick area</option>
+                  <option value="good">Good tray</option>
+                  <option value="bad">Bad tray</option>
+                </select>
+                <button type="button" class="btn" data-act="test"
+                  data-test="hover">Hover 4 cm above</button>
+              </div>
+              <div class="test-row">
+                <button type="button" class="btn" data-act="test"
+                  data-test="pick">Pick once</button>
+                <button type="button" class="btn" data-act="test"
+                  data-test="place_good">Place in good tray</button>
+                <button type="button" class="btn" data-act="test"
+                  data-test="place_bad">Place in bad tray</button>
+                <button type="button" class="btn" data-act="test"
+                  data-test="home">Home</button>
+              </div>
+            </section>
+            <section class="card">
+              <h2 class="card-title">Last test</h2>
+              <p class="test-result" data-f="test-last">None yet</p>
+            </section>
+          </section>
+
           <section class="view view-alarms" aria-label="Alarms">
             <section class="card">
               <h2 class="card-title" data-f="alarms-title">
@@ -351,6 +409,18 @@
       title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
   <img alt="">
+</dialog>
+
+<dialog class="confirm-win" id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h3 id="confirm-title" data-c="title"></h3>
+    <p data-c="text"></p>
+    <menu>
+      <button type="submit" class="btn ghost" value="cancel">Cancel</button>
+      <button type="submit" class="btn primary" value="ok"
+        data-c="ok"></button>
+    </menu>
+  </form>
 </dialog>
 </body>
 </html>
