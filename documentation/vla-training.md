@@ -106,7 +106,7 @@ the patch after a Studio update.
 | SmolVLA-h100gpu | `906b5f98…` | SmolVLA base | 38 clutter eps | 15, kept 0 | missed by ~10°/joint |
 | smolvla-ft | `6c05fd83…` | SmolVLA-h100gpu | pick-demos, 97 eps | 8 | **6.45** (epoch 6) |
 | ACT (Studio) | – | scratch | pick-demos, 97 eps | 15 | ~9.6, flat |
-| smolvla-ft2 | – | smolvla-ft | pick-grasp-combined, 146 eps | 10 | cancelled at epoch 7 (connection drop), no model |
+| smolvla-ft2 | `24d19d04…` | smolvla-ft | pick-grasp-combined, 146 eps | 5 recorded (run of 10 stopped) | **4.21** (epoch 4) |
 
 Datasets: pick-demos `a2d6cc58…`, grasping-skill `822061a3…`,
 pick-grasp-combined `4ec7672e…` (= both, use this). Units: Studio joint scale
