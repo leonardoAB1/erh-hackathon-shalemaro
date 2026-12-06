@@ -1,20 +1,24 @@
-"""The whole cycle without the HMI: a fallback for the demo.
+"""The whole cycle without the HMI or Studio's server: a demo fallback.
 
-Per brick: the VLA picks in Studio (by hand: Play, then Stop), Marina's
-fusion inspector judges the held brick on the inspect camera, place_bin
-drops it in the good or bad bin and folds into the VLA rest pose.
+Per brick: the VLA model picks (``vla_pick``, Enter stops it once the
+brick is held up), Marina's fusion detector judges it on the inspect
+camera, place_bin drops it in the good or bad bin and folds into the VLA
+rest pose.
 
-Run from the repo root with Studio's python, a person at the arm:
+Run from the repo root with Studio's python, Studio's robot page and the
+HMI closed, a person at the arm:
 
     PY=~/physical-ai-studio/application/backend/.venv/bin/python
-    $PY scripts/demo_cycle.py
+    $PY scripts/demo_cycle.py [--model <studio model id>]
 
 Ctrl+C in a move stops the arm and releases torque (hold the arm).
 """
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -22,12 +26,15 @@ CODE = Path(__file__).resolve().parents[1] / "code"
 sys.path.insert(0, str(CODE))
 from shalemaro.detect.fusion import FusionDetector  # noqa: E402
 from shalemaro.detect.result import SKIPPED  # noqa: E402
-from shalemaro.perception.cameras import INSPECT, STUDIO_SERVICES  # noqa: E402
+from shalemaro.policy import vla_pick  # noqa: E402
+from shalemaro.policy.place_bin import connect  # noqa: E402
 
 FUSION_CONFIG = (
     CODE / "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 )
+INSPECT_INPUT = "images.inspect camera"
 FRAMES, MIN_JUDGED = 15, 2
+READ_TIMEOUT_S = 2.0
 
 
 def place(*args: str) -> None:
@@ -36,26 +43,16 @@ def place(*args: str) -> None:
     subprocess.run(cmd, cwd=CODE, check=True)
 
 
-def inspect() -> str | None:
+def inspect(detector: Any, camera: Any) -> str | None:
     """good or bad for the brick held in front of the inspect camera, or
     None when too few frames could be judged. Like the fusion rule: the
     worst judged frame decides."""
-    from physicalai.capture import ColorMode, SharedCamera
-
-    detector = FusionDetector.from_config(
-        FUSION_CONFIG, "inspection", "GPU", "openvino"
-    )
-    camera = SharedCamera(
-        service_name=STUDIO_SERVICES[INSPECT], color_mode=ColorMode.BGR
-    )
-    camera.connect(timeout=5.0)  # Studio's camera publisher, shared
-    try:
-        results = [
-            detector.infer(np.asarray(camera.read(timeout=2.0).data), None)
-            for _ in range(FRAMES)
-        ]
-    finally:
-        camera.disconnect()
+    results = []
+    for _ in range(FRAMES):
+        rgb = np.asarray(camera.read(timeout=READ_TIMEOUT_S).data)
+        results.append(
+            detector.infer(np.ascontiguousarray(rgb[..., ::-1]), None)
+        )
     judged = [r for r in results if r.defect_type not in SKIPPED]
     print(
         f"{len(judged)}/{FRAMES} frames judged, scores",
@@ -67,18 +64,24 @@ def inspect() -> str | None:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--model", default=vla_pick.DEFAULT_MODEL)
+    args = ap.parse_args()
+    model = vla_pick.load_model(args.model)
+    detector = FusionDetector.from_config(
+        FUSION_CONFIG, "inspection", "GPU", "openvino"
+    )
+    cameras = vla_pick.open_cameras()
     place("--home")
-    while True:
-        cmd = input(
-            "\nStudio: Run model -> Play ('pick up the lego brick')."
-            " When it holds the brick up: Stop, close the page."
-            "\nEnter = go on, q = quit: "
-        )
-        if cmd.strip() == "q":
-            return
+    while input("\nBrick in the pick area? Enter = pick, q = quit: ") != "q":
+        robot = connect("normalized")
         try:
-            bin_name = inspect()
-        except Exception as error:  # camera busy or model missing
+            vla_pick.run(model, robot, cameras)
+        finally:
+            robot.disconnect()  # keeps torque on: the brick stays held
+        try:
+            bin_name = inspect(detector, cameras[INSPECT_INPUT])
+        except Exception as error:  # camera lost or model missing
             print("inspection failed:", error)
             bin_name = None
         print("verdict:", bin_name)

@@ -210,7 +210,9 @@ def plan(
     return [(n, np.degrees(w)) for n, w in out]
 
 
-def connect():
+def connect(unit: str = "degrees"):
+    """The follower, straight on its serial port (Studio's robot closed).
+    ``unit``: degrees, or normalized as Studio and its policies use."""
     from physicalai_so101_plugin import SO101
 
     with sqlite3.connect(f"file:{DB}?mode=ro", uri=True) as con:
@@ -224,7 +226,7 @@ def connect():
         port=p["connection_string"],
         calibration=p["calibration"],
         role="follower",
-        unit="degrees",
+        unit=unit,
     )
     robot.connect()
     return robot
