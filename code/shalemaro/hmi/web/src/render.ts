@@ -93,8 +93,12 @@ function renderStatus(snapshot: Snapshot | null, now: number): void {
 
   const off = snapshot.devices.filter((d) => d.health !== 'ok')
   fieldText('devices', off.length ? `${off.length} to check` : 'All OK')
-  fieldHtml('device-marks', snapshot.devices
-    .map((d) => ne107(d.health, d.name, d.text)).join(''))
+  // ISA-101: healthy devices draw nothing; only those to check get their
+  // NE 107 symbol and name.
+  fieldHtml('device-marks', off.length
+    ? off.map((d) => `<span class="ne-item">${ne107(d.health, d.name, d.text)}`
+      + `${escapeHtml(d.name)}</span>`).join('')
+    : `${snapshot.devices.length} devices`)
 
   const stop = $('.status .stop') as HTMLButtonElement
   const canStop = allowed('estop', snapshot.run_state)
@@ -280,7 +284,8 @@ function renderTrays(snapshot: Snapshot, list: Station[]): void {
   list.forEach((station, i) => {
     const tile = box.children[i] as HTMLElement
     frame(tile, station, toneOf(station, snapshot))
-    setText($('.t-title', tile), station.label)
+    setText($('.t-title', tile), station.tag != null
+      ? `${station.label}, tag ${station.tag}` : station.label)
     setHtml(part(tile, 'draw'), tray(station.count,
       trays.bricks[station.id] ?? [], station.tag))
     setText(part(tile, 'chip'), String(station.count))
@@ -360,7 +365,7 @@ function renderEvents(snapshot: Snapshot): void {
     .slice(-EVENTS_SHOWN).reverse()
   fieldHtml('events', events.map((e) => {
     const warn = e.kind === 'fallback' || e.kind === 'step_failed'
-    const mark = e.kind === 'fallback' ? icon('i-shuffle')
+    const mark = e.kind === 'fallback' ? icon('i-split')
       : e.kind === 'step_failed' ? icon('i-alert') : ''
     return `<li${warn ? ' class="warn"' : ''}><time>`
       + `${clock(toWall(e.time, snapshot, state.receivedMs))}</time>`
