@@ -1,14 +1,19 @@
 # Shalemaro pitch
 
-The six slides introduce the picking task and edge deployment goal, explain
+The nine slides introduce the picking task and edge deployment goal, explain
 the adaptability and safety challenges and the sorting loop, highlight object
 detection, VLA and Anomalib, describe how we recorded SmolVLA
-demonstrations, and close with the live demo.
+demonstrations, cover the inspection datasets, brick detection and anomaly
+scoring, and close with the live demo. See the
+[inspection methodology and station results](../../documentation/anomaly-detection.md)
+for the underlying measurements.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
 
 The cover arm illustration uses the HMI's SO-101 CAD outline in its pick pose.
+The five-position recording grid comes from the Brick Inspection Methodology
+slides.
 
 Edit `index.html` and `pitch.css`, then rebuild the PDF from the repository
 root with Chrome or Chromium:
