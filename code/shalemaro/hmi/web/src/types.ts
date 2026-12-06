@@ -12,8 +12,8 @@ export type Step =
   | 'decide' | 'ask' | 'place' | 'home' | 'log'
 export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
-  | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'bind_tag'
-  | 'take_over'
+  | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
+  | 'bind_tag' | 'take_over'
 
 export interface Pose {
   frame: string
@@ -124,6 +124,23 @@ export interface ModelMetric {
   count: number
 }
 
+export interface ModelCandidate {
+  name: string
+  /** studio, openvino, fusion or ik (classical, no model). */
+  kind: string
+  device: string
+}
+
+export interface ModelView {
+  task: string
+  active: string
+  device: string
+  kind: string
+  loaded: boolean
+  candidates: ModelCandidate[]
+  error: string
+}
+
 export interface Metrics {
   power_w: number | null
   energy_per_block_j: number | null
@@ -161,6 +178,7 @@ export interface Snapshot {
   strategy_modes: Record<string, StrategyMode>
   devices: DeviceHealth[]
   metrics: Metrics | null
+  models: ModelView[]
   version: number
 }
 
