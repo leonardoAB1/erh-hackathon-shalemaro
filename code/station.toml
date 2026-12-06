@@ -169,6 +169,12 @@ device = "GPU"              # 6.5 ms vs NPU 77 ms (architecture.md)
 precision = "FP16"
 
 [[models.anomaly.candidates]]
+name = "anomalydino"        # inspect camera IR, all 8 bricks, 252x252
+kind = "openvino"
+device = "GPU"              # 3.9 ms vs NPU 47.9 ms, CPU 74 ms (#143)
+precision = "FP16"
+
+[[models.anomaly.candidates]]
 name = "patchcore-gripper"  # gripper camera IR: red_short, blue_short
 kind = "openvino"
 device = "NPU"
