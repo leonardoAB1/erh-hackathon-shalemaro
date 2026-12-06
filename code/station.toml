@@ -118,6 +118,8 @@ pick_device = "GPU"              # CPU | GPU | NPU
 backend = "openvino"
 
 # Models per task, swappable from the HMI between cycles (shalemaro.models).
+# start_pose: the [poses.<name>] a motion model starts from (the arm goes
+# there first unless it is already there); unset = [cycle] start_pose.
 # kind: studio (a Studio policy, by its name in Studio), openvino
 # (Anomalib IR per brick), fusion (Marina's YOLO + Anomalib checkpoint) or
 # ik (no model: the classical skill). device: CPU | GPU | NPU. A model is
@@ -130,21 +132,25 @@ active = "depth-pick"   # Sasank's classical depth pick; ACT one click away
 name = "ACT"                # act, studio/models/9dad47b2
 kind = "studio"
 device = "GPU"
+start_pose = "vla_rest"    # trained from the VLA rest pose
 
 [[models.pick.candidates]]
 name = "smolvla-ft2"        # smolvla-ft fine-tuned on Modal, 24d19d04
 kind = "studio"
 device = "GPU"
+start_pose = "vla_rest"    # trained from the VLA rest pose
 
 [[models.pick.candidates]]
 name = "smolvla-ft"         # smolvla fine-tuned on Modal, 6c05fd83
 kind = "studio"
 device = "GPU"
+start_pose = "vla_rest"    # trained from the VLA rest pose
 
 [[models.pick.candidates]]
 name = "SmolVLA-h100gpu"    # smolvla, 906b5f98
 kind = "studio"
 device = "GPU"
+start_pose = "vla_rest"    # trained from the VLA rest pose
 
 [[models.pick.candidates]]
 name = "ik"
@@ -323,10 +329,29 @@ close = 0.0
 empty = 3.0
 held_max = 30.0
 
-# Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
-# the station (scripts/teach.sh --name home) and the
-# placeholder line removed; the skills refuse a placeholder pose.
-[poses.home]        # = the VLA rest pose, posed by hand 6 Dec (place_bin.VLA_REST_DEG)
+# Known start poses (policy/start_pose.py). Home goes to home_pose, and
+# every motion model first goes to its start pose (its candidate's
+# start_pose, else start_pose here). A pose not taught yet, or still a
+# placeholder, falls back to fallback_pose.
+[cycle]
+home_pose = "neutral"
+start_pose = "neutral"
+fallback_pose = "vla_rest"
+
+# Taught joint poses in robot units. A placeholder must be taught on the
+# station and its placeholder line removed; the skills refuse it. Teach
+# with Save pose in the HMI's Tests view: it writes poses.toml in the data
+# folder (~/shalemaro-data), which overrides these tables.
+[poses.neutral]     # gripper raised, jaws straight down: a GUESS, teach it
+placeholder = true
+shoulder_pan = 0.0
+shoulder_lift = -40.0
+elbow_flex = 40.0
+wrist_flex = 70.0
+wrist_roll = 0.0
+gripper = 1.5
+
+[poses.vla_rest]    # the VLA rest pose, posed by hand 6 Dec (place_bin.VLA_REST_DEG)
 shoulder_pan = -4.22
 shoulder_lift = -97.0   # 3 off the -100 limit: reachable, no limit alarm
 elbow_flex = 97.0      # 3 off the 100 limit

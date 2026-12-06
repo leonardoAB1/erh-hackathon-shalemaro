@@ -176,3 +176,24 @@ def load_pose(data: Mapping, name: str) -> dict[str, float]:
         for j in JOINTS
         if j.removesuffix(SUFFIX) in section
     }
+
+
+def resolve_pose(
+    data: Mapping, name: str, fallback: str = ""
+) -> tuple[dict[str, float] | None, str, str]:
+    """The pose ``name``, or ``fallback`` while ``name`` is not taught
+    (missing or a placeholder).
+
+    Returns the joints (None when neither can be used), the name of the
+    pose used and why ``name`` itself was not.
+    """
+    try:
+        return load_pose(data, name), name, ""
+    except (KeyError, ValueError) as error:
+        why = str(error)
+    if fallback and fallback != name:
+        try:
+            return load_pose(data, fallback), fallback, why
+        except (KeyError, ValueError) as error:
+            why = f"{why}; {error}"
+    return None, "", why

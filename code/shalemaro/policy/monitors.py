@@ -41,11 +41,13 @@ def stall_monitor(
 ) -> Monitor:
     """STALL when no body joint moved ``min_motion`` in ``window_s``.
 
-    The window starts again with every new skill. Keep ``window_s``
-    longer than any planned pause of a skill (gripper settling).
+    The window starts again with every new skill, and with every phase
+    of a skill in phases (the supervisor passes its ``active``). Keep
+    ``window_s`` longer than any planned pause of a skill (gripper
+    settling).
     """
     history: deque[tuple[float, np.ndarray]] = deque()
-    state = {"skill": None, "last": -1.0}
+    state: dict[str, Any] = {"skill": None, "last": -1.0, "since": 0.0}
 
     def monitor(
         ctx: CycleContext, skill: Skill, elapsed: float
@@ -53,6 +55,7 @@ def stall_monitor(
         if skill is not state["skill"] or elapsed < state["last"]:
             history.clear()
             state["skill"] = skill
+            state["since"] = elapsed
         state["last"] = elapsed
         joints = arm.read_joints()
         if joints is None:
@@ -61,7 +64,7 @@ def stall_monitor(
         history.append((elapsed, body))
         while history and history[0][0] < elapsed - window_s:
             history.popleft()
-        if elapsed < window_s or len(history) < 2:
+        if elapsed - state["since"] < window_s or len(history) < 2:
             return None
         stack = np.stack([b for _, b in history])
         motion = float(np.max(stack.max(axis=0) - stack.min(axis=0)))

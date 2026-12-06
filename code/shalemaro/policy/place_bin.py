@@ -79,7 +79,7 @@ REST_SEED_DEG = np.array([0.0, -60.0, 60.0, 60.0, 0.0])
 # Rest pose the VLA's pick starts from, posed by hand on 6 Dec (Studio
 # degrees, 5 joints + gripper): demo-like start, wrist rolled clear of the arm.
 # Shoulder lift and elbow sit 3 units inside their limits, so this equals
-# [poses.home] in station.toml (-97 / 97) and the HMI's home step stays put.
+# [poses.vla_rest] in station.toml (-97 / 97) and the HMI's home step stays put.
 VLA_REST_DEG = np.array([-5.0, -98.2, 93.5, 66.7, -91.6, 1.5])
 """IK seed for a dry run, when the arm is not read."""
 

@@ -447,12 +447,12 @@ def test_place_bin_ends_at_the_rest_pose_with_closed_jaws(
     assert arm.targets[GRIPPER] == pytest.approx(GripperSettings().close)
 
 
-def test_place_bin_rest_ends_exactly_at_the_taught_home(
+def test_place_bin_rest_ends_exactly_at_the_vla_rest_pose(
     units: DriverUnits,
 ) -> None:
     from shalemaro.policy.joints import load_pose
 
-    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "home")
+    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "vla_rest")
 
     def rest_planner(*args):  # noqa: ANN002, ANN202
         return [*new_planner(*args), ("roll", HOME), ("rest", HOME)]
@@ -475,7 +475,9 @@ def test_place_bin_rest_ends_exactly_at_the_taught_home(
             assert arm.targets[joint] == pytest.approx(value, abs=REST_TOL)
 
 
-def test_place_bin_rest_constant_is_the_taught_home(units: DriverUnits) -> None:
+def test_place_bin_rest_constant_is_the_vla_rest_pose(
+    units: DriverUnits,
+) -> None:
     """The standalone script's rest pose, read without importing its cv2."""
     import ast
 
@@ -488,7 +490,7 @@ def test_place_bin_rest_constant_is_the_taught_home(units: DriverUnits) -> None:
         if isinstance(node, ast.Assign)
         and getattr(node.targets[0], "id", "") == "VLA_REST_DEG"
     )
-    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "home")
+    home = load_pose(tomllib.loads(DEFAULT_CONFIG.read_text()), "vla_rest")
     for joint, value in units.to_station(rest[:5]).items():
         assert value == pytest.approx(home[joint], abs=REST_TOL)
 
