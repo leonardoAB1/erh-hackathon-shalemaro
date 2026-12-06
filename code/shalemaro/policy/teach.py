@@ -1,14 +1,16 @@
 """Teach a joint pose: print the arm's current joints as TOML.
 
-It only READS the joints. Move the arm by hand (torque off) or with the
-leader, then run::
+It only READS the joints and sends no motion command. Teleoperate the arm
+to the pose in Studio (leader arm), close that Studio page (the follower
+holds with torque on), stop the HMI, then run on the station::
 
-    python -m shalemaro.policy.teach --name inspect \\
-        --commander shalemaro.policy.studio:make_commander
+    scripts/teach.sh --name inspect
 
-and paste the output into ``station.toml``. ``--commander`` names a
-function that returns an ``ArmCommander``; ``--fake`` uses a ``FakeArm``
-to try the tool without a robot.
+(``python -m shalemaro.policy.teach`` with Studio's Python) and paste the
+output into ``station.toml`` in place of the placeholder table. It opens
+its own Studio session (``policy.studio_arm.make_commander``).
+``--commander`` names another function that returns an ``ArmCommander``;
+``--fake`` uses a ``FakeArm`` to try the tool without a robot.
 """
 
 import argparse
@@ -21,6 +23,7 @@ from shalemaro.policy.fake_arm import FakeArm
 
 SUFFIX = ".pos"
 DECIMALS = 2
+DEFAULT_COMMANDER = "shalemaro.policy.studio_arm:make_commander"
 
 
 def pose_toml(name: str, joints: Mapping[str, float]) -> str:
@@ -48,12 +51,19 @@ def _load(spec: str) -> ArmCommander:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--name", required=True, help="home, inspect, ...")
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--commander", help="module:function")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--commander", default=DEFAULT_COMMANDER, help="module:function"
+    )
     source.add_argument("--fake", action="store_true")
     args = parser.parse_args(argv)
     arm = FakeArm() if args.fake else _load(args.commander)
-    sys.stdout.write(teach(arm, args.name))
+    try:
+        sys.stdout.write(teach(arm, args.name))
+    finally:
+        close = getattr(arm, "close", None)
+        if close is not None:
+            close()
     return 0
 
 

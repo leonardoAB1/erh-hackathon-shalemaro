@@ -248,11 +248,9 @@ class StationCell:
         emergency_stop(self.session)
 
 
-def _connect(settings: StudioSettings) -> tuple[Any, str]:
-    """A Studio session with the environment loaded, and the project id."""
+def find_environment(settings: StudioSettings) -> tuple[str, dict]:
+    """The project id and the saved environment, over Studio's REST API."""
     from shalemaro.policy.studio import (
-        StudioSession,
-        environment_draft,
         find_named,
         list_environments,
         list_projects,
@@ -269,17 +267,34 @@ def _connect(settings: StudioSettings) -> tuple[Any, str]:
             f"Studio is not reachable at {settings.host}: start it with "
             f"scripts/studio.sh ({error})"
         ) from error
-    session = StudioSession(settings.host)
-    session.connect(str(project["id"]))
+    return str(project["id"]), environment
+
+
+def open_session(
+    session: Any, project_id: str, environment: dict, name: str
+) -> None:
+    """Connect ``session`` and load the environment on it."""
+    from shalemaro.policy.studio import environment_draft
+
+    session.connect(project_id)
     loaded = session.load_environment(environment_draft(environment, False))
     if not loaded.wait(LOAD_TIMEOUT_S) or loaded.failed:
         session.close()
         raise StationError(
-            "Studio did not load the environment "
-            f"{settings.environment!r}: {loaded.error_text or 'timeout'}. "
+            f"Studio did not load the environment {name!r}: "
+            f"{loaded.error_text or 'timeout'}. "
             "Close any Studio page that holds a session on the robot."
         )
-    return session, str(project["id"])
+
+
+def connect_studio(settings: StudioSettings) -> tuple[Any, str]:
+    """A Studio session with the environment loaded, and the project id."""
+    from shalemaro.policy.studio import StudioSession
+
+    project_id, environment = find_environment(settings)
+    session = StudioSession(settings.host)
+    open_session(session, project_id, environment, settings.environment)
+    return session, project_id
 
 
 def _pose(raw: dict, name: str) -> tuple[dict[str, float] | None, str]:
@@ -357,7 +372,7 @@ def build_station(
 
     raw = config.raw
     settings = StudioSettings.from_config(raw)
-    session, project_id = _connect(settings)
+    session, project_id = connect_studio(settings)
     arm = StudioArm(session)
     joints = ArmJoints.from_config(raw["arm"])
     gripper = GripperSettings.from_config(raw["arm"])

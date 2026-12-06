@@ -189,7 +189,7 @@ close = 0.0
 empty = 3.0
 
 # Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
-# the station (python -m shalemaro.policy.teach --name home) and the
+# the station (scripts/teach.sh --name home) and the
 # placeholder line removed; the skills refuse a placeholder pose.
 [poses.home]
 placeholder = true
