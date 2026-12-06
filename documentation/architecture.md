@@ -225,6 +225,8 @@ changes. Ctrl+C or STOP stops the arm.
 
 ## KPIs
 
+Full list of candidates with reasons: [kpis.md](kpis.md).
+
 - Task success rate on a fixed test set of good and bad blocks, with shifted
   positions and clutter
 - Cycle time per block
@@ -244,6 +246,8 @@ target. Each KPI scales linearly from its worst value (0) to its target
 (full marks); a criterion is the mean of its measured KPIs times 25. A
 KPI without data is not measured and does not count, so a criterion with
 no data has no score rather than zero.
+Why each KPI was chosen, the ones not picked, where each is measured
+and the weekend results: [kpis.md](kpis.md).
 
 Truth has one source: `truth.txt` in the monitor folder, read every
 cycle, else `--truth`. The Good, Bad and ? buttons in the Last events card
