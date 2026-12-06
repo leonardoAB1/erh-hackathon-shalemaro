@@ -10,7 +10,6 @@
   <nav aria-label="Slides">
     <a href="#intro">Intro</a>
     <a href="#supervision">Challenges</a>
-    <a href="#solution">Solution</a>
     <a href="#solution-components">Components</a>
     <a href="#vla-training">VLA training</a>
     <a href="#training">Data and cloud</a>
@@ -76,26 +75,6 @@
                     with a question mark above the gripper">
         </div>
       </div>
-    </section>
-
-    <section class="slide" id="solution" aria-labelledby="solution-title">
-      <h2 id="solution-title">Our solution</h2>
-      <!-- diagram: cycle -->
-      <div class="cycle-diagram" role="region" aria-label="Cycle state machine"
-           tabindex="0">
-        <img src="architecture-cycle.png" width="2400" height="304"
-             alt="Start at Survey. If the area is empty, end. If a block is
-                  found, Pick then CheckGrasp. A missed grasp returns to
-                  Survey. If holding, Identify, Inspect, then Decide.
-                  An unsure verdict returns to Inspect. If still unsure,
-                  Ask, then Place. A verdict goes directly to Place.
-                  After Place, go Home, then Log and end.">
-      </div>
-      <!-- /diagram -->
-      <p class="cycle-end">
-        After placement, go Home and log the cycle. Auto repeats until
-        the pick area is empty. Step runs one cycle.
-      </p>
     </section>
 
     <section class="slide" id="solution-components"
@@ -230,6 +209,8 @@
               2 s on the CPU</li>
             <li><strong>Start from the rest pose:</strong> the same pose
               as every demo</li>
+            <li><strong>FP16, fixed input shapes:</strong> one model runs on
+              CPU, GPU or NPU</li>
           </ul>
         </div>
       </div>
@@ -409,15 +390,6 @@
           <p class="note">10 times faster than CPU (100 ms)</p>
         </div>
       </div>
-      <ul class="facts facts-row">
-        <li><strong>OpenVINO IR:</strong> one export runs on CPU, GPU or
-          NPU</li>
-        <li><strong>FP16 on GPU:</strong> half the weights</li>
-        <li><strong>Fixed input shapes:</strong> NPU ready, device
-          switchable live in the HMI</li>
-        <li><strong>Async chunks:</strong> the arm moves while the next
-          chunk computes</li>
-      </ul>
       <p class="source">
         Inference only, measured on the Core Ultra X9 388H with OpenVINO
         (documentation/architecture.md).
