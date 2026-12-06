@@ -422,6 +422,7 @@ def model_factories(
             raw.get("arm", {}),
             inspect_pose,
             options,
+            _pose(raw, "home")[0],
         )
 
     return {
