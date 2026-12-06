@@ -124,7 +124,7 @@ backend = "openvino"
 # built when first needed; without [models] the [studio] pick_model and
 # [inspect] keys decide. Listed: what is on the station on 6 Dec.
 [models.pick]
-active = "ACT"
+active = "depth-pick"   # Sasank's classical depth pick; ACT one click away
 
 [[models.pick.candidates]]
 name = "ACT"                # act, studio/models/9dad47b2
