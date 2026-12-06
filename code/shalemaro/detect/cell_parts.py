@@ -106,6 +106,9 @@ class InspectSettings:
     (no brick, a failed gate) are skipped; the brick gets the highest
     score of the rest."""
     frame_interval_s: float = 0.1
+    fusion_backend: str | None = None
+    """``openvino`` or ``torch``; None uses the stream's own in
+    ``fusion.yaml``."""
     fusion_python: str | None = None
     """Python of the Anomalib environment; set, the detector runs there in
     a worker (``detect.fusion_worker``)."""
@@ -243,7 +246,10 @@ def fusion_detector(settings: InspectSettings) -> Detector:
             settings.fusion_python,
             settings.fusion_config,
             settings.fusion_stream,
+            backend=settings.fusion_backend,
         )
     return FusionDetector.from_config(
-        Path(settings.fusion_config), settings.fusion_stream
+        Path(settings.fusion_config),
+        settings.fusion_stream,
+        backend=settings.fusion_backend,
     )

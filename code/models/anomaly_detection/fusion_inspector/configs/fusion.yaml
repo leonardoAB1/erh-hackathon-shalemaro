@@ -16,6 +16,10 @@ streams:
   inspection:
     source: 0               # camera index, a video file, or realsense:<serial>
     yolo: ~/shalemaro-data/models/marina/yolo/inspection.pt
+    backend: openvino       # the cell: openvino (CPU/GPU/NPU, IRs below) or torch (CPU, .pt/.ckpt)
+    yolo_ir: ~/shalemaro-data/models/marina/openvino/yolo/inspection          # <PRECISION>/*.xml
+    anomaly_ir: ~/shalemaro-data/models/marina/openvino/anomalydino/inspection
+    precision: FP16
     conf: 0.25
     max_det: 1              # one held brick
     pick: conf              # conf = most confident box; largest = biggest box

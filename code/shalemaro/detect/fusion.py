@@ -105,6 +105,9 @@ PICK_LARGEST = "largest"
 MS_PER_S = 1e3
 
 TORCH_DEVICES = {"CPU": "cpu"}
+TORCH_BACKEND = "torch"
+OPENVINO_BACKEND = "openvino"
+DEFAULT_OV_PRECISION = "FP16"
 """Station device -> torch device. GPU and NPU need the OpenVINO export."""
 PRECISION = "FP32"
 
@@ -276,6 +279,34 @@ def box_big_enough(
     return (x1 - x0) * (y1 - y0) >= min_fraction * width * height
 
 
+def _openvino_models(
+    stream_cfg: dict, settings: StreamSettings, base: Path, device: str
+) -> tuple[Any, Any, str]:
+    from shalemaro.detect.fusion_ov import (
+        OvScorer,
+        OvYoloFinder,
+        find_xml,
+        make_core,
+    )
+
+    precision = str(stream_cfg.get("precision", DEFAULT_OV_PRECISION))
+    yolo_root = resolve(stream_cfg["yolo_ir"], base)
+    anomaly_root = resolve(stream_cfg["anomaly_ir"], base)
+    core = make_core(anomaly_root.parent)
+    yolo_xml, _ = find_xml(yolo_root, precision)
+    anomaly_xml, precision = find_xml(anomaly_root, precision)
+    finder = OvYoloFinder(
+        yolo_xml,
+        core,
+        device.upper(),
+        settings.conf,
+        settings.iou,
+        settings.max_det,
+    )
+    scorer = OvScorer(anomaly_xml, core, device.upper())
+    return finder, scorer, precision
+
+
 class _YoloFinder:
     def __init__(self, weights: Path, settings: StreamSettings) -> None:
         from ultralytics import YOLO
@@ -328,14 +359,21 @@ class FusionDetector:
         self.std = std
         self.threshold = threshold
         self.device = "CPU"
+        self.precision = PRECISION
         self.last_crop: np.ndarray | None = None
 
     @classmethod
     def from_config(
-        cls, config_path: Path, stream: str = DEFAULT_STREAM
+        cls,
+        config_path: Path,
+        stream: str = DEFAULT_STREAM,
+        device: str = "CPU",
+        backend: str | None = None,
     ) -> "FusionDetector":
-        """Load YOLO, the Anomalib checkpoint and the calibration of one
-        stream of ``fusion.yaml``. Station environment only."""
+        """Load YOLO, the anomaly model and the calibration of one stream
+        of ``fusion.yaml``. ``backend: openvino`` needs only ``openvino``
+        and cv2 and runs on ``device``; ``torch`` needs the Anomalib
+        environment and runs on CPU."""
         import yaml
 
         config_path = resolve(str(config_path), CODE_DIR)
@@ -347,18 +385,27 @@ class FusionDetector:
             raise ValueError(f"stream {stream!r} has no anomaly model")
         settings = StreamSettings.from_stream(stream_cfg)
         module = load_fusion_module()
-        scorer = module.AnomalyModel(
-            anomaly["model"],
-            str(resolve(anomaly["ckpt"], base)),
-            TORCH_DEVICES["CPU"],
-        )
-        finder = _YoloFinder(resolve(stream_cfg["yolo"], base), settings)
+        backend = backend or str(stream_cfg.get("backend", TORCH_BACKEND))
+        precision = PRECISION
+        if backend == OPENVINO_BACKEND:
+            finder, scorer, precision = _openvino_models(
+                stream_cfg, settings, base, device
+            )
+        elif backend == TORCH_BACKEND:
+            scorer = module.AnomalyModel(
+                anomaly["model"],
+                str(resolve(anomaly["ckpt"], base)),
+                TORCH_DEVICES["CPU"],
+            )
+            finder = _YoloFinder(resolve(stream_cfg["yolo"], base), settings)
+        else:
+            raise ValueError(f"stream {stream!r}: backend {backend!r}")
         calib_path = resolve(cfg.get("calibration"), base)
         calib: dict = {}
         if calib_path is not None and calib_path.is_file():
             calib = json.loads(calib_path.read_text()).get(stream, {})
         fusion = cfg.get("fusion") or {}
-        return cls(
+        detector = cls(
             finder,
             scorer,
             crop_function(module, settings.crop_mode),
@@ -369,6 +416,10 @@ class FusionDetector:
             gates=Gates.from_stream(stream_cfg),
             sharpness=lambda crop: module.sharpness(grey(crop)),
         )
+        detector.precision = precision
+        if backend == OPENVINO_BACKEND:
+            detector.device = device.upper()
+        return detector
 
     def _result(self, label: str, score: float, **kw: Any) -> DefectResult:
         return DefectResult(
@@ -378,7 +429,7 @@ class FusionDetector:
             camera=CAMERA,
             model=MODEL_NAME.format(anomaly=self.settings.anomaly),
             device=self.device,
-            precision=PRECISION,
+            precision=self.precision,
             **kw,
         )
 
@@ -439,8 +490,18 @@ class FusionDetector:
         )
 
     def set_device(self, device: str) -> bool:
-        """Only CPU: GPU and NPU come with the OpenVINO export."""
-        if device.upper() not in TORCH_DEVICES:
+        """CPU, GPU or NPU on OpenVINO (both models move, live); CPU only
+        on torch."""
+        device = device.upper()
+        movers = [
+            m
+            for m in (self.finder, self.scorer)
+            if callable(getattr(m, "set_device", None))
+        ]
+        if movers:
+            if not all(m.set_device(device) for m in movers):
+                return False
+        elif device not in TORCH_DEVICES:
             return False
-        self.device = device.upper()
+        self.device = device
         return True
