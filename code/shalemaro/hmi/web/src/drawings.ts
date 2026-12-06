@@ -357,17 +357,21 @@ function spotMark(s: Spot, x: number, y: number, here: boolean): string {
   if (s.role === 'pick_area' || s.role === 'input_tray') {
     return `<rect x="${r1(x - SQUARE / 2)}" y="${r1(y - SQUARE / 2)}"`
       + ` width="${SQUARE}" height="${SQUARE}" class="sx-tape"/>`
-      + spotLabel(x, y, SQUARE / 2, s.label)
   }
   if (s.role === 'inspect') {
     return `<rect x="${r1(x - CAM_W / 2)}" y="${r1(y - CAM_H / 2)}"`
       + ` width="${CAM_W}" height="${CAM_H}" rx="${CAM_H / 2}"`
       + ` class="sx-full${here ? ' sx-accent' : ''}"/>`
-      + spotLabel(x, y, CAM_H / 2, s.label)
   }
   return `<circle cx="${r1(x)}" cy="${r1(y)}" r="${PLATE_DOT_R}"`
     + ` class="sx-line${here ? ' sx-ink' : ''}"/>`
-    + spotLabel(x, y, PLATE_DOT_R, s.label)
+}
+
+/** Half the height of a station's mark, to place its label. */
+function markHalf(s: Spot): number {
+  if (s.role === 'pick_area' || s.role === 'input_tray') return SQUARE / 2
+  if (s.role === 'inspect') return CAM_H / 2
+  return PLATE_DOT_R
 }
 
 /** The SO-101 from above in a top view of the cell: the base disc at
@@ -390,10 +394,9 @@ export function arm(stations: Station[], at: string | null): string {
   const home = all.find((s) => s.role === 'home')
   const target = all.find((s) => s.id === at) ?? home
   let body = `<rect x="0.5" y="0.5" width="${BOX_W - 1}" height="${BOX_H - 1}"`
-    + ` class="sx-line"/>`
-  for (const s of all) {
-    if (s.role !== 'home') body += spotMark(s, px(s), py(s), s === target)
-  }
+    + ` class="travel-bg"/>`
+  const stops = all.filter((s) => s.role !== 'home')
+  for (const s of stops) body += spotMark(s, px(s), py(s), s === target)
   if (home && target) {
     const base = { x: px(home), y: py(home) }
     const tip = { x: px(target), y: py(target) }
@@ -411,6 +414,9 @@ export function arm(stations: Station[], at: string | null): string {
       + `<circle cx="${r1(tip.x)}" cy="${r1(tip.y)}" r="${DOT_R}"`
       + ` class="arm-dot"/>`
   }
+  // Labels go on top, each with a halo of the box's own colour, so the
+  // arm never covers one in any pose.
+  for (const s of stops) body += spotLabel(px(s), py(s), markHalf(s), s.label)
   return svg(`0 0 ${BOX_W} ${BOX_H}`, `Arm at ${target?.label ?? 'Home'}`,
     body, 'travel')
 }

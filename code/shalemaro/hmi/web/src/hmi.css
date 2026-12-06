@@ -1337,6 +1337,18 @@ button:disabled {
   fill: var(--mute);
   font: 9px var(--font-sans);
   text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* The travel box has its own card-coloured ground, so a label's halo
+   matches what is around it on an active or alerted tile too. */
+.travel-bg {
+  fill: var(--card);
+  stroke: var(--draw);
+  stroke-width: 1.5;
 }
 
 @container travel (max-width: 12rem) {
