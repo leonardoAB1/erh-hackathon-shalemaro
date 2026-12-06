@@ -53,7 +53,11 @@ DEFAULT_INSPECT_MODEL = "patchcore"
 DEFAULT_INSPECT_DEVICE = "NPU"
 SPEC_KEYS = ("name", "kind", "device")
 INSPECT_OPTIONS = ("precision", "default_brick")
-FUSION_OPTIONS = {"fusion_config": "config", "fusion_stream": "stream"}
+FUSION_OPTIONS = {
+    "fusion_config": "config",
+    "fusion_stream": "stream",
+    "fusion_python": "python",
+}
 
 
 @dataclass(frozen=True)
