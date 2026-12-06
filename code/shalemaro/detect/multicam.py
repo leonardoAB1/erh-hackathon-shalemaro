@@ -5,7 +5,8 @@ as is. Every camera has its own ``Inspector`` (frame source, ROI and
 detector). ``inspect`` runs them all and returns the result of the camera
 furthest above its threshold: one bad view makes the brick bad, the same
 ``max`` rule as the fusion inspector. Each camera's score and threshold
-are kept in ``DefectResult.views``. A camera without a frame is skipped.
+are kept in ``DefectResult.views``. A camera without a frame, or an
+extra camera without a model for the brick, is skipped.
 
 ``identify`` uses the first camera (the inspect camera).
 
@@ -62,6 +63,13 @@ class MultiInspector:
             try:
                 result = inspector.inspect(brick)
             except NoFrameError:
+                continue
+            except LookupError:
+                # No model for this brick on this camera (ModelNotFoundError
+                # is a LookupError): judge with the other cameras. The
+                # inspect camera's own error still stops the inspection.
+                if inspector is self.primary:
+                    raise
                 continue
             result.camera = camera
             results[camera] = result

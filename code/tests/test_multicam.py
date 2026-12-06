@@ -96,3 +96,25 @@ def test_registry_builds_a_candidate_without_activating_it():
     assert registry.cached(Task.ANOMALY) is None
     with pytest.raises(ModelError):
         registry.build(Task.ANOMALY, "missing")
+
+
+class NoModelInspector(FakeInspector):
+    def inspect(self, brick):
+        raise LookupError(f"no IR for {brick!r}")
+
+
+def test_extra_camera_without_a_model_is_skipped():
+    multi = MultiInspector(
+        {"inspect": FakeInspector(0.2), "gripper": NoModelInspector(0)}
+    )
+    result = multi.inspect("blue_long")
+    assert result.label == GOOD
+    assert result.views == {"inspect": (0.2, 1.0)}
+
+
+def test_inspect_camera_without_a_model_still_raises():
+    multi = MultiInspector(
+        {"inspect": NoModelInspector(0), "gripper": FakeInspector(0.2)}
+    )
+    with pytest.raises(LookupError):
+        multi.inspect("blue_long")
