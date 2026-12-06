@@ -13,6 +13,7 @@ export type Step =
 export type Command =
   | 'start' | 'step' | 'pause' | 'resume' | 'stop' | 'estop' | 'reset'
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'bind_tag'
+  | 'take_over'
 
 export interface Pose {
   frame: string
