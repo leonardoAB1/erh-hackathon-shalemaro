@@ -12,11 +12,15 @@
     <a href="#supervision">Challenges</a>
     <a href="#solution">Solution</a>
     <a href="#solution-components">Components</a>
-    <a href="#training">Training</a>
+    <a href="#vla-training">VLA training</a>
+    <a href="#training">Data and cloud</a>
+    <a href="#optim">Optimisations</a>
+    <a href="#inspection-data">Inspection data</a>
+    <a href="#brick-detection">Brick detection</a>
+    <a href="#anomaly-detection">Defect scoring</a>
     <a href="#place">Placing</a>
     <a href="#motion">Motion</a>
     <a href="#runtime">Runtime</a>
-    <a href="#optim">Optimisations</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -132,6 +136,30 @@
       </p>
     </section>
 
+    <section class="slide" id="vla-training"
+             aria-labelledby="vla-training-title">
+      <h2 id="vla-training-title">How we trained SmolVLA to pick bricks</h2>
+      <p class="lead">
+        We followed SmolVLA's data collection guidance on the SO-101.
+      </p>
+      <div class="challenges">
+        <div>
+          <h3>Repeat each pick</h3>
+          <p>
+            We recorded 3 to 5 repetitions of each pick trajectory. Each
+            demonstration ended by presenting the brick for inspection.
+          </p>
+        </div>
+        <div>
+          <h3>Vary the scene and grasp</h3>
+          <p>
+            In later rounds, we added clutter and more bricks, rotated the
+            target brick and slightly varied the gripper's approach.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <section class="slide" id="training" aria-labelledby="training-title">
       <h2 id="training-title">Data in Studio, training in the cloud</h2>
       <div class="stats">
@@ -173,6 +201,129 @@
            trained from scratch on Modal. Not local: too slow, and training
            would block the robot, recording and inference. Models import
            back into Studio and run on the laptop with OpenVINO. -->
+    </section>
+
+    <section class="slide" id="optim" aria-labelledby="optim-title">
+      <h2 id="optim-title">What made it work</h2>
+      <div class="optim">
+        <div class="box">
+          <h3>Training</h3>
+          <ul>
+            <li><strong>bf16 mixed:</strong> fp32 range, half the memory;
+              fp16 overflows, fp32 is slower</li>
+            <li><strong>Fine-tune, don't restart:</strong> from the last
+              model, vision encoder frozen</li>
+            <li><strong>Colour-only augmentation:</strong> cameras are
+              fixed, flips would break actions</li>
+            <li><strong>Keep the best by action error,</strong> not loss
+              (our Studio PR)</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Inference</h3>
+          <ul>
+            <li><strong>No start noise:</strong> leftover noise made the
+              arm shake, now smooth</li>
+            <li><strong>Async chunks at 30 Hz:</strong> next chunk asked
+              halfway, the arm never waits</li>
+            <li><strong>OpenVINO on the GPU:</strong> 78 ms instead of
+              2 s on the CPU</li>
+            <li><strong>Start from the rest pose:</strong> the same pose
+              as every demo</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" id="inspection-data"
+             aria-labelledby="inspection-data-title">
+      <h2 id="inspection-data-title">Two datasets for brick inspection</h2>
+      <p class="lead">Both were recorded on the SO-101.</p>
+      <div class="challenges inspection-data">
+        <img src="inspection-grid.png" width="486" height="411"
+             alt="Five recording positions, with four near the corners and
+                  one in the centre. Dashed rings show shifts around each
+                  point, and the arm base is at the lower right.">
+        <div>
+          <h3>Robot episodes for detection</h3>
+          <p>
+            We reused three-camera LeRobot episodes. At five positions,
+            we varied colour, orientation and placement in scenes with
+            one or several bricks.
+          </p>
+          <h3>Close-ups for anomaly scoring</h3>
+          <p>
+            Separate videos show the brick moving in the gripper. We use
+            good crops to train the models and discoloured crops to
+            evaluate them.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" id="brick-detection"
+             aria-labelledby="brick-detection-title">
+      <h2 id="brick-detection-title">YOLO isolates the brick</h2>
+      <ol class="inspection-flow" aria-label="Brick inspection pipeline">
+        <li><strong>Camera frame</strong>Inspection, top or wrist</li>
+        <li><strong>YOLO box</strong>One model per camera</li>
+        <li><strong>Square crop</strong>5% margin, black outside box</li>
+        <li><strong>Anomalib score</strong>256 × 256 px crop</li>
+      </ol>
+      <div class="challenges">
+        <div>
+          <h3>Keep colour out of detection</h3>
+          <p>
+            Strong hue augmentation helps YOLO find discoloured bricks.
+            Masking the crop lets Anomalib judge the brick alone.
+          </p>
+        </div>
+        <div>
+          <h3>Fine-tune for each view</h3>
+          <p>
+            We combined hand-drawn boxes with corrected YOLOE proposals
+            and fine-tuned YOLO26n for 30 epochs at 640 px.
+          </p>
+        </div>
+      </div>
+      <p class="note">
+        The chosen setting had zero missed or extra boxes on 21 to 32
+        scored validation images per camera.
+      </p>
+    </section>
+
+    <section class="slide" id="anomaly-detection"
+             aria-labelledby="anomaly-detection-title">
+      <h2 id="anomaly-detection-title">The inspection camera decides</h2>
+      <div class="challenges">
+        <div>
+          <h3>Single-camera verdict</h3>
+          <p>
+            PatchCore and AnomalyDINO score crops against a memory of good
+            brick features. The station uses AnomalyDINO on OpenVINO.
+          </p>
+          <p>
+            The station filters out poor frames and compares the highest
+            usable score with a threshold. If there is no usable frame,
+            it retries and can ask the operator.
+          </p>
+        </div>
+        <div>
+          <h3>Optional three-camera fusion</h3>
+          <p>
+            Top and wrist views can reveal hidden faces. Each camera's score
+            is calibrated on good bricks, and the highest score decides.
+          </p>
+          <p>
+            Fusion runs separately from the station loop. It adds compute
+            and can flag a brick on any camera's false alarm.
+          </p>
+        </div>
+      </div>
+      <p class="note">
+        Offline crop validation reached 0.87 to 0.93 AUROC across the best
+        model per camera, with 24 to 25 defective crops per view.
+      </p>
     </section>
 
     <section class="slide" id="place" aria-labelledby="place-title">
@@ -271,38 +422,6 @@
         Inference only, measured on the Core Ultra X9 388H with OpenVINO
         (documentation/architecture.md).
       </p>
-    </section>
-
-    <section class="slide" id="optim" aria-labelledby="optim-title">
-      <h2 id="optim-title">What made it work</h2>
-      <div class="optim">
-        <div class="box">
-          <h3>Training</h3>
-          <ul>
-            <li><strong>bf16 mixed:</strong> fp32 range, half the memory;
-              fp16 overflows, fp32 is slower</li>
-            <li><strong>Fine-tune, don't restart:</strong> from the last
-              model, vision encoder frozen</li>
-            <li><strong>Colour-only augmentation:</strong> cameras are
-              fixed, flips would break actions</li>
-            <li><strong>Keep the best by action error,</strong> not loss
-              (our Studio PR)</li>
-          </ul>
-        </div>
-        <div class="box">
-          <h3>Inference</h3>
-          <ul>
-            <li><strong>No start noise:</strong> leftover noise made the
-              arm shake, now smooth</li>
-            <li><strong>Async chunks at 30 Hz:</strong> next chunk asked
-              halfway, the arm never waits</li>
-            <li><strong>OpenVINO on the GPU:</strong> 78 ms instead of
-              2 s on the CPU</li>
-            <li><strong>Start from the rest pose:</strong> the same pose
-              as every demo</li>
-          </ul>
-        </div>
-      </div>
     </section>
 
     <section class="slide closing" id="conclusion"

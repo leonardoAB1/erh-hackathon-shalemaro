@@ -1074,6 +1074,11 @@ class Orchestrator:
             ok, why = self._change_model(
                 task, lambda r, t=task, p=pick: r.swap(t, p)
             )
+            if ok:
+                # A new model starts with a clean slate: the old one's
+                # failures must not skip it (``fallback_after``).
+                step = Step.PICK if task is Task.PICK else Step.PLACE
+                self.supervisor.learned_failures.pop(step, None)
             old = self.scoreboard.score(task.value, active).summary()
             new = self.scoreboard.score(task.value, pick)
             record = new.summary() if new.tries else "not tried yet"
@@ -1170,7 +1175,10 @@ class Orchestrator:
         if not survey.blocks:
             self._end_run("Pick area empty")
             return
-        self.block = survey.blocks[0]
+        # A block in the pick area first: the others (trays, the table
+        # edge) are usually out of reach.
+        inside = [b for b in survey.blocks if b.in_demo_area]
+        self.block = (inside or survey.blocks)[0]
         if self.view is not None:
             self.view.brick = self.block.brick
         self._enter(Step.PICK)
@@ -1236,6 +1244,7 @@ class Orchestrator:
                 Step.SURVEY,
             )
             self.view.grasp_attempts = 0
+            self._run_market()
             return
         self._event(
             EventKind.STEP_FAILED,

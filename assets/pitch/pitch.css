@@ -165,6 +165,54 @@ p {
   margin-top: auto;
 }
 
+.inspection-data {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 4%;
+}
+
+.inspection-data img {
+  max-width: 20rem;
+  margin: 0;
+  border: 1px solid var(--accent);
+  border-radius: .25rem;
+}
+
+.inspection-flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2.6cqw;
+  padding: 0;
+  margin: 2.7cqw 0 0;
+  list-style: none;
+}
+
+.inspection-flow li {
+  position: relative;
+  padding: .75em .85em;
+  border-radius: .25rem;
+  background: var(--dark);
+  color: var(--paper);
+  font-size: 1.6cqw;
+  line-height: 1.35;
+}
+
+.inspection-flow strong {
+  display: block;
+  color: var(--lime);
+  font-size: 1.2em;
+}
+
+.inspection-flow li + li::before {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + .45cqw);
+  transform: translateY(-50%);
+  color: var(--accent);
+  font-weight: bold;
+  content: "→" / "";
+}
+
 .cycle-diagram {
   margin-top: 2.5cqw;
   overflow-x: auto;
@@ -416,6 +464,9 @@ p {
   .team-name, .event { font-size: .8rem; }
   .challenges { grid-template-columns: 1fr; gap: 1rem; }
   .challenges, .cycle-diagram { margin-top: 1.5rem; }
+  .inspection-flow { grid-template-columns: 1fr; gap: .5rem; }
+  .inspection-flow li { font-size: 1rem; }
+  .inspection-flow li + li::before { content: none; }
   .cycle-diagram > img, .cycle-overlay-diagram { min-width: 52rem; }
   .challenges p, .cycle-end { font-size: 1rem; }
   .bar-row { grid-template-columns: 2.5em minmax(0, 1fr) 4em; }

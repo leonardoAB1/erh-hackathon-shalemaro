@@ -200,10 +200,42 @@ class Inspector:
         result, crop = best or last
         self.last_crop = crop
         self.last_result = result
+        save_heatmap(crop, result)
         return result
 
     def set_device(self, device: str) -> bool:
         return self.detector.set_device(device)
+
+
+HEATMAPS_DIR = "heatmaps"
+
+
+def save_heatmap(crop: np.ndarray, result: DefectResult) -> Path | None:
+    """Keep this inspection: the crop beside its heatmap, as a JPEG in
+    ``$SHALEMARO_DATA_DIR/heatmaps``, named by time, camera, brick, label
+    and score. Never stops the inspection: any error returns None."""
+    try:
+        import cv2
+
+        from shalemaro.bench.paths import data_dir
+        from shalemaro.detect.anomalib_ov import draw_heatmap
+
+        heat = draw_heatmap(crop, result)
+        if heat.shape != crop.shape:
+            heat = cv2.resize(heat, (crop.shape[1], crop.shape[0]))
+        folder = data_dir() / HEATMAPS_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%S")
+        brick = result.brick or "unknown"
+        name = (
+            f"{stamp}-{result.camera}-{brick}-{result.label}"
+            f"-{result.score:.3f}.jpg"
+        )
+        path = folder / name
+        cv2.imwrite(str(path), np.hstack([crop, heat]))
+        return path
+    except Exception:  # noqa: BLE001 - saving must never stop the cell
+        return None
 
 
 def build_inspector(
