@@ -104,20 +104,25 @@ Anomalib trained on good blocks only, with augmentation, on crops of about
 
 ### Anomaly detector latency per device
 
-PatchCore IR of the inspect camera, exported from the existing checkpoints
-with `shalemaro.detect.export`, measured on the station (Core Ultra X9
-388H) on 2026-12-06: red_short, FP16, input 1x3x256x256, mean of 20 runs
-after warmup.
+PatchCore and AnomalyDINO IRs of the inspect camera, exported from the
+existing checkpoints with `shalemaro.detect.export`, measured on the
+station (Core Ultra X9 388H) on 2026-12-06: red_short, FP16, mean of 20
+runs after warmup.
 
 | Model | Device | Precision | Input | Mean ms |
 |---|---|---|---|---|
 | PatchCore red_short | GPU | FP16 | 1x3x256x256 | 6.5 |
 | PatchCore red_short | NPU | FP16 | 1x3x256x256 | 77.4 |
 | PatchCore red_short | CPU | FP16 | 1x3x256x256 | 79.4 |
+| AnomalyDINO red_short | GPU | FP16 | 1x3x252x252 | 3.9 |
+| AnomalyDINO red_short | NPU | FP16 | 1x3x252x252 | 47.9 |
+| AnomalyDINO red_short | CPU | FP16 | 1x3x252x252 | 74.0 |
 
 The detector runs on the GPU (`[models.anomaly]` in `code/station.toml`).
 The device stays switchable live from the HMI, so the NPU can be shown.
-The AnomalyDINO export failed (torch.export) and is not listed.
+AnomalyDINO exports from each brick's `latest` run (the v0 runs used
+background masking, which cannot be exported). Its IR matches the PyTorch
+checkpoint within 0.014 in score on 10 test images per brick.
 
 ## Defect type
 
