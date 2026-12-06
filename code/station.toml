@@ -315,14 +315,13 @@ wrist_flex = 67.13
 wrist_roll = -53.78
 gripper = 1.5
 
-[poses.inspect]
-placeholder = true
-shoulder_pan = 0.0
-shoulder_lift = -30.0
-elbow_flex = 30.0
-wrist_flex = 0.0
-wrist_roll = 0.0
-gripper = 0.0
+[poses.inspect]     # median end of the 130 pick-demos episodes (a2d6cc58), 6 Dec
+shoulder_pan = 16.6
+shoulder_lift = -20.0
+elbow_flex = 44.7
+wrist_flex = 12.2
+wrist_roll = -22.1
+gripper = 13.8
 
 [inspect]           # Identify and Inspect on the inspect camera (detect/)
 # roi = [x, y, width, height]   # pixels in the 640x480 frame; unset = all
