@@ -2,7 +2,7 @@ import pytest
 
 from shalemaro.detect.cell_parts import NoFrameError
 from shalemaro.detect.multicam import MultiInspector, severity
-from shalemaro.detect.result import BAD, GOOD, DefectResult
+from shalemaro.detect.result import BAD, GOOD, NO_BRICK, DefectResult
 from shalemaro.models import Kind, ModelError, ModelSpec, Registry, Task
 
 
@@ -118,3 +118,38 @@ def test_inspect_camera_without_a_model_still_raises():
     )
     with pytest.raises(LookupError):
         multi.inspect("blue_long")
+
+
+class UnjudgedInspector(FakeInspector):
+    def inspect(self, brick):
+        return DefectResult(
+            BAD, self.threshold, self.threshold, brick, defect_type=NO_BRICK
+        )
+
+
+def test_unjudged_view_does_not_outrank_a_judged_good_view():
+    multi = MultiInspector(
+        {"inspect": FakeInspector(0.2), "gripper": UnjudgedInspector(0)}
+    )
+    result = multi.inspect("red_short")
+    assert result.label == GOOD
+    assert result.camera == "inspect"
+
+
+def test_judged_bad_view_still_wins_over_unjudged():
+    multi = MultiInspector(
+        {
+            "inspect": UnjudgedInspector(0),
+            "gripper": FakeInspector(4.0, threshold=3.0),
+        }
+    )
+    assert multi.inspect(None).camera == "gripper"
+
+
+def test_only_unjudged_views_stay_bad():
+    multi = MultiInspector(
+        {"inspect": UnjudgedInspector(0), "gripper": UnjudgedInspector(0)}
+    )
+    result = multi.inspect(None)
+    assert result.label == BAD
+    assert result.defect_type == NO_BRICK
