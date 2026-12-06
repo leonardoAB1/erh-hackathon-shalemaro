@@ -301,6 +301,24 @@ curl -s localhost:7860/api/projects/<project>/environments  # saved ones
 curl -s localhost:7860/api/projects/<project>/models        # id, backends
 ```
 
+### Pick model and its latency per device
+
+The learned pick model is `pick_model` in `[studio]` of `code/station.toml`:
+`ACT` (trained on Modal on `pick-demos`), with `smolvla-ft` and
+`SmolVLA-h100gpu` as the alternatives. To see which models have an OpenVINO
+export and time each IR on CPU, GPU and NPU (read only, the arm does not
+move), from `code/` with Studio's Python:
+
+```
+PY=~/physical-ai-studio/application/backend/.venv/bin/python
+PYTHONPATH=. $PY -m shalemaro.bench.policies list
+PYTHONPATH=. $PY -m shalemaro.bench.policies bench --model ACT
+```
+
+`bench` logs every run to `steps.csv` and prints a markdown table to paste
+into `documentation/architecture.md`. It times one forward pass of the
+network, not a whole control step.
+
 ## Offline depth extraction
 
 Use the overhead depth recording and the RGB-depth alignment manifest. Build a
