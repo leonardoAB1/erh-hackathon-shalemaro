@@ -26,6 +26,17 @@ python fusion_inspector/cameras/fusion_inspector.py run \
     --config fusion_inspector/configs/fusion.yaml
 ```
 
+**Crops:** the released checkpoints were trained on `anomalib/crop.py`
+crops: a square around the YOLO box with pad 0.05 and everything outside
+the box black. `fusion.yaml` uses the same (`crop: {mode: masked, pad:
+0.05}`). The older `square` mode (replicated border, no mask) scored
+good-vs-defect AUROC 0.70 on station recordings, against 0.835 masked.
+
+**Config:** `fusion_inspector/configs/fusion.yaml` is the one config, used by
+the CLI and by the station (`[models.anomaly]` fusion candidate). Paths may
+use `~`; relative ones are relative to the yaml. The calibration
+(`calib.json`) is machine data in `~/shalemaro-data/models/marina/`.
+
 The workflow in its docstring matters: train and calibrate on crops made by
 this pipeline, not crops made another way. The models were trained under the
 lighting of Saturday evening and from recordings, so recalibrate on good
