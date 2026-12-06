@@ -46,6 +46,7 @@ from shalemaro.orchestrator import (
     Timing,
 )
 from shalemaro.skills import CycleContext, SkillStatus, failed
+from shalemaro.station_tests import StationBench
 
 STUDIO_SECTION = "studio"
 CAMERAS_SECTION = "cameras"
@@ -470,32 +471,37 @@ def build_station(
     gripper = GripperSettings.from_config(raw["arm"])
     kinematics = Kinematics()
     calibration = handeye.load()
-    T_base_world = (
-        invert(calibration.T_world_base)
-        if calibration is not None and calibration.T_world_base is not None
-        else None
-    )
     inspect_pose, inspect_why = _pose(raw, "inspect")
     home_pose, home_why = _pose(raw, "home")
 
-    if inspect_pose is None:
-        ik_pick: Any = UnavailableSkill("ik_pick", inspect_why, Strategy.IK)
-    elif T_base_world is None:
-        ik_pick = UnavailableSkill(
-            "ik_pick",
-            "no hand-eye calibration: run the corner calibration first",
-            Strategy.IK,
+    def ik_skills(calibration: Any) -> tuple[Any, Any]:
+        """The IK pick and place for a calibration, or why not."""
+        T_base_world = (
+            invert(calibration.T_world_base)
+            if calibration is not None and calibration.T_world_base is not None
+            else None
         )
-    else:
-        ik_pick = IkPickSkill(
-            arm, kinematics, joints, inspect_pose, T_base_world, gripper
-        )
-    if T_base_world is None:
-        ik_place: Any = UnavailableSkill(
-            "ik_place", "no hand-eye calibration", Strategy.IK
-        )
-    else:
-        ik_place = IkPlaceSkill(arm, kinematics, joints, T_base_world, gripper)
+        if inspect_pose is None:
+            pick: Any = UnavailableSkill("ik_pick", inspect_why, Strategy.IK)
+        elif T_base_world is None:
+            pick = UnavailableSkill(
+                "ik_pick",
+                "no hand-eye calibration: run the corner calibration first",
+                Strategy.IK,
+            )
+        else:
+            pick = IkPickSkill(
+                arm, kinematics, joints, inspect_pose, T_base_world, gripper
+            )
+        if T_base_world is None:
+            place: Any = UnavailableSkill(
+                "ik_place", "no hand-eye calibration", Strategy.IK
+            )
+        else:
+            place = IkPlaceSkill(arm, kinematics, joints, T_base_world, gripper)
+        return pick, place
+
+    ik_pick, ik_place = ik_skills(calibration)
     home: Any = (
         TaughtPoseSkill("home", home_pose, arm)
         if home_pose is not None
@@ -563,12 +569,24 @@ def build_station(
         registry=registry,
     )
     supervisor = orchestrator.supervisor
-    supervisor.monitors.append(stall_monitor(arm))
-    supervisor.monitors.extend(
-        takeover_monitors(config, arm, joints, kinematics, cell)
-    )
+
+    def use_calibration(latest: Any) -> None:
+        """Skills, monitors and health for a calibration: at start, and
+        after one is installed from the Tests panel."""
+        pick, place = ik_skills(latest)
+        supervisor.chains[Step.PICK].fallback = pick
+        supervisor.chains[Step.PLACE].fallback = place
+        supervisor.monitors[:] = [
+            stall_monitor(arm),
+            *takeover_monitors(config, arm, joints, kinematics, cell),
+        ]
+        orchestrator.devices = station_health(session, depth, latest)
+
+    use_calibration(calibration)
     supervisor.grasp_probe = grasp_probe(arm, gripper)
-    orchestrator.devices = station_health(session, depth, calibration)
+    orchestrator.bench = StationBench(
+        cell, arm, joints, home_pose, use_calibration
+    )
     return orchestrator
 
 
