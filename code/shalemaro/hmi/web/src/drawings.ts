@@ -2,9 +2,11 @@
 // moves or tweens, a new state swaps in a new drawing (HMI convention).
 // Flat 2D, ISA-101: no shading or perspective. One vocabulary of classes
 // (hmi.css): sx-line, sx-soft (body), sx-full (holds something),
-// sx-accent (active), sx-tape. Every drawing has a viewBox and fills its
-// box. Classes marked `detail` drop out in a small drawing.
+// sx-accent (active), sx-tape; so-part and so-servo for the SO-101
+// outlines traced from its CAD. Every drawing has a viewBox and fills
+// its box. Classes marked `detail` drop out in a small drawing.
 import { brickColour, escapeHtml, fmt } from './model'
+import { ARM, GRIPPER, MM } from './so101'
 import type { BlockView, Station, Verdict } from './types'
 
 // ---------------------------------------------------------------- brick
@@ -86,7 +88,7 @@ function svg(viewBox: string, label: string, body: string,
 
 // ------------------------------------------------------------ pick area
 
-const TAPE = 9
+const TAPE = 8
 const SLOT_COLS = 3
 const SLOT_ROWS = 4
 /** Spots in the square for the blocks left, in a fixed order. The
@@ -133,77 +135,83 @@ export function pickArea(count: number, picking: boolean,
 
 // -------------------------------------------------------------- gripper
 
-/** Jaw angle in degrees: open, and closed on a brick. Two static
- * drawings, never animated between. */
-const JAW_OPEN = 26
-const JAW_SHUT = 0
-const PIVOT = { x: 64, y: 30 }
-/** The gripper is taller than wide: a portrait box, so it fills a tall
- * tile. */
-const GRIPPER_BOX = '16 2 68 96'
+/** A Duplo brick from the side, in mm: 2 studs wide, studs up. */
+const DUPLO = { w: 31.8, h: 19.2, studW: 9.4, studH: 4.5 }
 
-/** The SO-101 gripper from the side, as the inspect camera sees it: the
- * servo housing, a fixed finger hooking in at the tip and a curved jaw on
- * its pivot. Holding, the jaw is shut on the brick. The only side view
- * on the deck; its tile is titled Gripper. */
+type Part = { readonly servo: boolean, readonly d: string }
+
+/** Traced parts as paths: printed parts light, servos dark, or all
+ * light in one tone. */
+function parts(list: readonly Part[], oneTone = false): string {
+  return list.map((p) => `<path d="${p.d}" class="${p.servo && !oneTone
+    ? 'so-servo' : 'so-part'}"/>`).join('')
+}
+
+/** A Duplo brick from the side between the jaws: its body centred on
+ * the grip row, studs up, at the drawing's scale. */
+function heldBrick(fill: string, active: boolean): string {
+  const { row, left, right } = GRIPPER.hold.grip
+  const k = MM.gripper
+  const w = right - left
+  const h = DUPLO.h * k
+  const top = row - h / 2
+  const sw = DUPLO.studW * k
+  const sh = DUPLO.studH * k
+  let out = `<g style="--brick:${fill}">`
+  for (const i of [1, 3]) {
+    out += `<rect x="${r1(left + (w / 4) * i - sw / 2)}" y="${r1(top - sh)}"`
+      + ` width="${r1(sw)}" height="${r1(sh + 1)}" fill="${fill}"`
+      + ' class="brick detail"/>'
+  }
+  return `${out}<rect x="${left}" y="${r1(top)}" width="${w}"`
+    + ` height="${r1(h)}" rx="2" fill="${fill}"`
+    + ` class="brick${active ? ' sx-accent' : ''}"/></g>`
+}
+
+/** The SO-101 gripper side-on, the servo horn and moving jaw toward the
+ * operator, traced from the CAD (so101.ts). Open, or shut on a Duplo
+ * brick at the true 32 mm gap. */
 export function gripper(holding: boolean, held: string | null,
   active: boolean): string {
-  const fill = held ? brickColour(held) : UNKNOWN
-  const angle = holding ? JAW_SHUT : JAW_OPEN
-  let body = `<rect x="26" y="6" width="48" height="26" rx="4"`
-    + ` class="sx-soft"/>`
-    + `<circle cx="${PIVOT.x}" cy="19" r="6" class="sx-line"/>`
-    + `<circle cx="${PIVOT.x}" cy="19" r="1.8" class="sx-full detail"/>`
-    + `<path d="M30 32 L30 84 Q30 90 36 90 L42 90 L42 84 L38 84 L38 32 Z"`
-    + ` class="sx-full"/>`
-  if (holding) {
-    body += `<g style="--brick:${fill}">`
-      + `<rect x="43" y="55" width="5" height="3" fill="${fill}"`
-      + ` class="brick detail"/>`
-      + `<rect x="52" y="55" width="5" height="3" fill="${fill}"`
-      + ` class="brick detail"/>`
-      + `<rect x="41" y="58" width="18" height="20" rx="1.5" fill="${fill}"`
-      + ` class="brick${active ? ' sx-accent' : ''}"/></g>`
-  }
-  body += `<g transform="rotate(${angle} ${PIVOT.x} ${PIVOT.y})">`
-    + `<path d="M60 30 Q70 40 66 62 Q62 84 56 90 L50 90 Q58 74 58 60`
-    + ` Q58 44 54 32 Z" class="sx-full"/></g>`
-    + `<circle cx="${PIVOT.x}" cy="${PIVOT.y}" r="3" class="sx-soft"/>`
-  return svg(GRIPPER_BOX,
+  const look = holding ? GRIPPER.hold : GRIPPER.open
+  const body = parts(look.back)
+    + (holding ? heldBrick(held ? brickColour(held) : UNKNOWN, active) : '')
+    + parts(look.front)
+  return svg(look.box,
     holding ? 'Gripper closed on a block' : 'Gripper open', body)
 }
 
 // -------------------------------------------------------------- inspect
 
-/** The camera drawing's height: the usual one, and longer view lines
- * for a portrait tile. */
-const CAM_BOX_H = { wide: 64, tall: 100 }
-const LENS_X = [32, 68] as const
-const VIEW_SPREAD = 10
-
-/** The RealSense from above: a bar with two lenses and dashed view lines
- * down to the held brick. Looking, the lines turn teal; the tile's state
- * word says Inspecting too. */
+/** The inspect camera as a concept, from the side: a camera body with
+ * its lens toward the block, view lines to it, and the block side-on
+ * with its studs up. Wide, it looks right; tall, it looks down. Teal
+ * view lines while inspecting. */
 export function camera(held: string | null, looking: boolean,
   tall: boolean): string {
-  const h = tall ? CAM_BOX_H.tall : CAM_BOX_H.wide
-  const foot = h - 14
-  const [a, b] = LENS_X
-  let body = `<rect x="14" y="4" width="72" height="16" rx="8"`
-    + ` class="sx-soft"/>`
-  for (const cx of LENS_X) {
-    body += `<circle cx="${cx}" cy="12" r="5.5" class="sx-full"/>`
-      + `<circle cx="${cx}" cy="12" r="2" class="lens-glint detail"/>`
+  const fill = held ? brickColour(held) : UNKNOWN
+  const lines = `class="sx-line sight${looking ? ' sx-accent' : ''}"`
+  const block = (x: number, y: number) => `<g style="--brick:${fill}">`
+    + `<rect x="${x + 4}" y="${y - 4}" width="8" height="5" fill="${fill}"`
+    + ` class="brick${held ? '' : ' unseen'}"/>`
+    + `<rect x="${x + 18}" y="${y - 4}" width="8" height="5" fill="${fill}"`
+    + ` class="brick${held ? '' : ' unseen'}"/>`
+    + `<rect x="${x}" y="${y}" width="30" height="18" rx="1.5"`
+    + ` fill="${fill}" class="brick${held ? '' : ' unseen'}"/></g>`
+  if (tall) {
+    return svg('0 0 64 112', looking ? 'Inspect camera, looking'
+      : 'Inspect camera', '<rect x="12" y="4" width="40" height="26" rx="4"'
+      + ' class="sx-soft"/><rect x="18" y="8" width="10" height="5" rx="1"'
+      + ' class="sx-line detail"/><rect x="23" y="30" width="18" height="10"'
+      + ` rx="2" class="sx-soft"/><path d="M27 40 L14 80 M37 40 L50 80"`
+      + ` ${lines}/>${block(17, 86)}`, 'cam-tall')
   }
-  body += `<path d="M${a} 18 L${a - VIEW_SPREAD} ${foot} M${b} 18`
-    + ` L${b + VIEW_SPREAD} ${foot}" stroke-dasharray="3 3"`
-    + ` class="sx-line${looking ? ' sx-accent' : ''}"/>`
-  if (held) {
-    body += brick(50, foot - 2, { brick: held, scale: tall ? 1.1 : 0.9 })
-  }
-  return svg(`0 0 100 ${h}`,
-    looking ? 'Inspect camera, looking' : 'Inspect camera', body,
-    tall ? 'cam-tall' : 'cam-wide')
+  return svg('0 0 124 60', looking ? 'Inspect camera, looking'
+    : 'Inspect camera', '<rect x="4" y="16" width="38" height="28" rx="4"'
+    + ' class="sx-soft"/><rect x="10" y="10" width="14" height="6" rx="1"'
+    + ' class="sx-soft"/><rect x="42" y="22" width="11" height="16" rx="2"'
+    + ` class="sx-soft"/><path d="M53 25 L86 14 M53 35 L86 50" ${lines}/>`
+    + block(88, 26), 'cam-wide')
 }
 
 const VERDICT_LOOK: Record<Verdict, { icon: string, word: string }> = {
@@ -248,22 +256,55 @@ export function scoreBar(block: BlockView | null): string {
 // ---------------------------------------------------------------- trays
 
 const PLATE = 100
-const PLATE_R = 46
-const RIM_R = 40
-const INNER = 50
+/** The plate, a flat disc, sits off centre so its tag fits beside it in
+ * the top left corner, as on the table. */
+const PLATE_C = 54
+const PLATE_R = 40
+const INNER = 46
 const GLYPHS_SHOWN = 24
 const MIN_COLS = 3
-/** Where the AprilTag sits on the rim, in degrees from 12 o'clock: top
- * left, clear of the count chip in the top right corner. */
-const TAG_AT = -45
-const TAG = 13
+const TAG = 16
+const TAG_AT = 2
+/** An AprilTag 36h11 is 10 cells across: a white quiet ring, a black
+ * border and 6 x 6 data cells. */
+const TAG_CELLS = 10
+const TAG_DATA = 6
 const BRICK_LONG_W = 32
 const BRICK_SHORT_W = 16
 const CELL_FILL = 0.8
 
-/** A round plate from above with its AprilTag on the rim and a brick per
- * block placed, in a grid. The plate stays grey: the role comes from the
- * tag, not the colour. Bricks this page did not see placed are grey. */
+/** The tag's data cells. A stand-in pattern seeded by the id, so each
+ * tag looks like a real one and two tags differ; it does not decode. */
+function tagBits(id: number): boolean[] {
+  let seed = (id + 1) * 2654435761 >>> 0
+  return Array.from({ length: TAG_DATA * TAG_DATA }, () => {
+    seed = (seed * 1103515245 + 12345) >>> 0
+    return (seed >>> 16) % 2 === 1
+  })
+}
+
+/** An AprilTag from above, its top left corner at (x, y), printed black
+ * on white. */
+function aprilTag(x: number, y: number, id: number): string {
+  const cell = TAG / TAG_CELLS
+  let out = `<g transform="translate(${x} ${y})">`
+    + `<rect width="${TAG}" height="${TAG}" class="tag-inner tag-edge"/>`
+    + `<rect x="${cell}" y="${cell}" width="${TAG - 2 * cell}"`
+    + ` height="${TAG - 2 * cell}" class="tag-outer"/>`
+  tagBits(id).forEach((on, i) => {
+    if (!on) return
+    out += `<rect x="${r1((2 + (i % TAG_DATA)) * cell)}"`
+      + ` y="${r1((2 + Math.floor(i / TAG_DATA)) * cell)}"`
+      + ` width="${r1(cell)}" height="${r1(cell)}"`
+      + ' class="tag-inner detail"/>'
+  })
+  return `${out}</g>`
+}
+
+/** A plate from above as one flat disc, its AprilTag beside it, and a
+ * Duplo brick per block placed in a grid. The plate stays grey: the
+ * role comes from the tag, not the color. Bricks this page did not see
+ * placed are grey. */
 export function tray(count: number, bricks: (string | null)[],
   tag: number | null): string {
   const n = Math.min(count, GLYPHS_SHOWN)
@@ -271,152 +312,43 @@ export function tray(count: number, bricks: (string | null)[],
   const rows = Math.max(1, Math.ceil(n / cols))
   const cellW = INNER / cols
   const cellH = Math.min(INNER / rows, cellW)
-  const top = PLATE / 2 - (rows * cellH) / 2
+  const top = PLATE_C - (rows * cellH) / 2
   const known = bricks.slice(-n)
   const offset = n - known.length
-  let body = `<circle cx="50" cy="50" r="${PLATE_R}" class="sx-soft"/>`
-    + `<circle cx="50" cy="50" r="${RIM_R}" class="sx-line"/>`
+  let body = `<circle cx="${PLATE_C}" cy="${PLATE_C}" r="${PLATE_R}"`
+    + ' class="sx-soft"/>'
   for (let i = 0; i < n; i++) {
     const b = i >= offset ? known[i - offset] ?? null : null
     const w = brickKind(b) === 'long' ? BRICK_LONG_W : BRICK_SHORT_W
     body += brick(
-      PLATE / 2 - INNER / 2 + (i % cols) * cellW + cellW / 2,
+      PLATE_C - INNER / 2 + (i % cols) * cellW + cellW / 2,
       top + Math.floor(i / cols) * cellH + cellH / 2,
       { brick: b, known: b != null, kind: b ? undefined : 'short',
         scale: r1((cellW * CELL_FILL) / w * 100) / 100 })
   }
-  if (tag != null) {
-    const rad = (TAG_AT * Math.PI) / 180
-    const tx = r1(PLATE / 2 + Math.sin(rad) * (PLATE_R - TAG / 2 - 1))
-    const ty = r1(PLATE / 2 - Math.cos(rad) * (PLATE_R - TAG / 2 - 1))
-    body += `<g transform="translate(${tx} ${ty})">`
-      + `<rect x="${-TAG / 2}" y="${-TAG / 2}" width="${TAG}" height="${TAG}"`
-      + ` class="tag-outer tag-edge"/>`
-      + `<rect x="${-TAG / 4}" y="${-TAG / 4}" width="${TAG / 2}"`
-      + ` height="${TAG / 2}" class="tag-inner"/>`
-      + `<rect x="${-TAG / 4}" y="${-TAG / 4}" width="${TAG / 4}"`
-      + ` height="${TAG / 4}" class="tag-outer"/>`
-      + `<text x="${-TAG / 2 - 2}" y="${-TAG / 2 + 1}" class="tag-label"`
-      + ` text-anchor="end">${tag}</text></g>`
-  }
+  if (tag != null) body += aprilTag(TAG_AT, TAG_AT, tag)
   return svg(`0 0 ${PLATE} ${PLATE}`,
     `Plate, tag ${tag ?? 'none'}, ${count} placed`, body)
 }
 
 // ------------------------------------------------------------ arm, home
 
-const BOX_W = 200
-const BOX_H = 100
-const BOX_MARGIN = 0.1
-/** Where a station without a surveyed pose sits, in world metres. The
- * arm base stands at the back left, as in the overhead clips. Schematic:
- * taught poses are not in the snapshot. */
-const FALLBACK_POSE: Record<string, { x: number, y: number }> = {
-  inspect: { x: -0.06, y: 0.24 },
-  home: { x: -0.12, y: 0.14 },
-}
-const BASE_R = 11
-const DOT_R = 5
-const JOINT_R = 4
-const ELBOW_BEND = 0.3
-const SQUARE = 26
-const PLATE_DOT_R = 10
-const CAM_W = 16
-const CAM_H = 6
-const LABEL_GAP = 6
-const LABEL_BASELINE = 3
+type Pose = keyof typeof ARM
 
-interface Spot {
-  id: string
-  label: string
-  role: string
-  x: number
-  y: number
+/** Which traced pose a station's step uses. */
+const POSE_OF: Record<string, Pose> = {
+  home: 'home',
+  inspect: 'inspect',
 }
 
-function spots(stations: Station[]): Spot[] {
-  return stations
-    .filter((s) => s.role !== 'operator' && s.role !== 'gripper')
-    .flatMap((s) => {
-      const pose = s.pose ?? FALLBACK_POSE[s.role]
-      return pose ? [{ id: s.id, label: s.label, role: s.role,
-        x: pose.x, y: pose.y }] : []
-    })
-}
-
-/** A station's label: under its mark, or above it in the lower half, so
- * it never leaves the box. */
-function spotLabel(x: number, y: number, half: number, text: string): string {
-  const ty = y < BOX_H / 2 ? y + half + LABEL_GAP + LABEL_BASELINE
-    : y - half - LABEL_GAP + LABEL_BASELINE
-  return `<text x="${r1(x)}" y="${r1(ty)}" class="spot-label">`
-    + `${escapeHtml(text)}</text>`
-}
-
-function spotMark(s: Spot, x: number, y: number, here: boolean): string {
-  if (s.role === 'pick_area' || s.role === 'input_tray') {
-    return `<rect x="${r1(x - SQUARE / 2)}" y="${r1(y - SQUARE / 2)}"`
-      + ` width="${SQUARE}" height="${SQUARE}" class="sx-tape"/>`
-  }
-  if (s.role === 'inspect') {
-    return `<rect x="${r1(x - CAM_W / 2)}" y="${r1(y - CAM_H / 2)}"`
-      + ` width="${CAM_W}" height="${CAM_H}" rx="${CAM_H / 2}"`
-      + ` class="sx-full${here ? ' sx-accent' : ''}"/>`
-  }
-  return `<circle cx="${r1(x)}" cy="${r1(y)}" r="${PLATE_DOT_R}"`
-    + ` class="sx-line${here ? ' sx-ink' : ''}"/>`
-}
-
-/** Half the height of a station's mark, to place its label. */
-function markHalf(s: Spot): number {
-  if (s.role === 'pick_area' || s.role === 'input_tray') return SQUARE / 2
-  if (s.role === 'inspect') return CAM_H / 2
-  return PLATE_DOT_R
-}
-
-/** The SO-101 from above in a top view of the cell: the base disc at
- * Home, the two links as flat white capsules with an elbow joint, and the
- * gripper as a teal dot where it works. The black square and the plates
- * give the context. World x runs down toward the trays in front; world y
- * runs right to left. Stretched to a fixed box: distances are schematic.
- * A static drawing per station the arm is at. */
+/** The SO-101 side-on in one tone, traced from the CAD (so101.ts), in a
+ * static pose per station: folded at Home, raised at Inspect, reaching
+ * down at the pick area and the trays. A new station swaps the drawing;
+ * nothing moves in between. */
 export function arm(stations: Station[], at: string | null): string {
-  const all = spots(stations)
-  if (!all.length) return svg(`0 0 ${BOX_W} ${BOX_H}`, 'Arm', '', 'travel')
-  const xs = all.map((s) => s.x)
-  const ys = all.map((s) => s.y)
-  const x0 = Math.min(...xs) - BOX_MARGIN
-  const x1 = Math.max(...xs) + BOX_MARGIN
-  const y0 = Math.min(...ys) - BOX_MARGIN
-  const y1 = Math.max(...ys) + BOX_MARGIN
-  const px = (s: { y: number }) => ((y1 - s.y) / (y1 - y0)) * BOX_W
-  const py = (s: { x: number }) => ((s.x - x0) / (x1 - x0)) * BOX_H
-  const home = all.find((s) => s.role === 'home')
-  const target = all.find((s) => s.id === at) ?? home
-  let body = `<rect x="0.5" y="0.5" width="${BOX_W - 1}" height="${BOX_H - 1}"`
-    + ` class="travel-bg"/>`
-  const stops = all.filter((s) => s.role !== 'home')
-  for (const s of stops) body += spotMark(s, px(s), py(s), s === target)
-  if (home && target) {
-    const base = { x: px(home), y: py(home) }
-    const tip = { x: px(target), y: py(target) }
-    const mid = {
-      x: (base.x + tip.x) / 2 - (tip.y - base.y) * ELBOW_BEND,
-      y: (base.y + tip.y) / 2 + (tip.x - base.x) * ELBOW_BEND,
-    }
-    const d = `M${r1(base.x)} ${r1(base.y)} L${r1(mid.x)} ${r1(mid.y)}`
-      + ` L${r1(tip.x)} ${r1(tip.y)}`
-    body += `<circle cx="${r1(base.x)}" cy="${r1(base.y)}" r="${BASE_R}"`
-      + ` class="sx-soft"/>`
-      + `<path d="${d}" class="capsule-edge"/><path d="${d}" class="capsule"/>`
-      + `<circle cx="${r1(mid.x)}" cy="${r1(mid.y)}" r="${JOINT_R}"`
-      + ` class="sx-full"/>`
-      + `<circle cx="${r1(tip.x)}" cy="${r1(tip.y)}" r="${DOT_R}"`
-      + ` class="arm-dot"/>`
-  }
-  // Labels go on top, each with a halo of the box's own colour, so the
-  // arm never covers one in any pose.
-  for (const s of stops) body += spotLabel(px(s), py(s), markHalf(s), s.label)
-  return svg(`0 0 ${BOX_W} ${BOX_H}`, `Arm at ${target?.label ?? 'Home'}`,
-    body, 'travel')
+  const station = stations.find((s) => s.id === at)
+  const pose: Pose = station ? POSE_OF[station.role] ?? 'pick' : 'home'
+  const look = ARM[pose]
+  return svg(look.box, `Arm at ${station?.label ?? 'Home'}`,
+    parts(look.back, true) + parts(look.front, true), 'travel')
 }
