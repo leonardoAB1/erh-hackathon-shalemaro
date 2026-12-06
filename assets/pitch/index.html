@@ -183,9 +183,12 @@
                 fill="#4e5b53">joint speed over one move</text>
         </svg>
         <ul class="facts">
-          <li>Minimum-jerk path: no jerky starts</li>
-          <li>Empty gripper: skip the bin</li>
-          <li>Ends in the VLA rest pose</li>
+          <li><strong>Minimum-jerk path:</strong> zero speed and
+            acceleration at every stop</li>
+          <li><strong>Squeeze check:</strong> nothing held? Skip the bin,
+            go home</li>
+          <li><strong>Ends in the VLA rest pose:</strong> the next pick
+            starts where its demos started</li>
         </ul>
       </div>
       <p class="takeaway">Learn what is hard, compute what is solved.</p>
@@ -211,10 +214,13 @@
         </div>
       </div>
       <ul class="facts facts-row">
-        <li>OpenVINO: one model, any chip</li>
-        <li>FP16 on GPU</li>
-        <li>Fixed input shapes for the NPU</li>
-        <li>Async action chunks</li>
+        <li><strong>OpenVINO IR:</strong> one export runs on CPU, GPU or
+          NPU</li>
+        <li><strong>FP16 on GPU:</strong> half the weights</li>
+        <li><strong>Fixed input shapes:</strong> NPU ready, device
+          switchable live in the HMI</li>
+        <li><strong>Async chunks:</strong> the arm moves while the next
+          chunk computes</li>
       </ul>
       <p class="source">
         Inference only, measured on the Core Ultra X9 388H with OpenVINO
