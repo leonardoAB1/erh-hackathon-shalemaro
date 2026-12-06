@@ -232,14 +232,30 @@
 
           <section class="view view-performance" aria-label="Performance">
             <p class="mute" data-f="perf-wait">Waiting for metrics</p>
-            <section class="card scorecard">
+            <section class="perf-group" aria-label="Inference">
+              <h2 class="group-title">Inference</h2>
+              <div class="perf-row hero" data-f="perf-infer"></div>
+              <div class="perf-row small" data-f="perf-infer-more"></div>
+            </section>
+            <section class="perf-group" aria-label="Process">
+              <h2 class="group-title">Process</h2>
+              <div class="perf-row mid" data-f="perf-process"></div>
+            </section>
+            <section class="perf-group" aria-label="Machine">
+              <h2 class="group-title">Machine</h2>
+              <div class="perf-row small" data-f="perf-machine"></div>
+            </section>
+            <section class="card scorecard compact">
               <header class="card-head">
                 <h2 class="card-title">Scorecard</h2>
                 <span class="score-total" data-f="score-total"></span>
               </header>
-              <div class="score-grid" data-f="scorecard"></div>
+              <div class="score-strip" data-f="scorecard"></div>
+              <details class="score-details">
+                <summary>KPIs against their targets</summary>
+                <div class="score-kpis" data-f="score-kpis"></div>
+              </details>
             </section>
-            <div class="perf-tiles" data-f="perf-tiles"></div>
             <section class="card">
               <h2 class="card-title">Models</h2>
               <div class="table-scroll">

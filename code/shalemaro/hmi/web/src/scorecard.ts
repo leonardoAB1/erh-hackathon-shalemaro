@@ -1,6 +1,7 @@
-// The judging scorecard on the Performance view: a ring per criterion
-// (score out of 25), the total out of 100, and each KPI against its
-// target. The server scores (bench/scorecard.py); this only draws.
+// The judging scorecard on the Performance view, as a compact strip: a
+// small ring per criterion (score out of 25) and the total out of 100,
+// with each KPI against its target behind a details toggle. The server
+// scores (bench/scorecard.py); this only draws.
 import { fieldHtml } from './dom'
 import { escapeHtml, fmt } from './model'
 import type { CriterionScore, KpiScore, Scorecard } from './types'
@@ -52,17 +53,26 @@ function kpiRow(kpi: KpiScore): string {
       `${fmt(kpi.target, digits)}${unit}`)}</span></li>`
 }
 
+function label(c: CriterionScore): string {
+  return c.score == null ? 'Not measured'
+    : `${fmt(c.score, 1)} / ${CRITERION_POINTS}`
+}
+
+/** The compact strip: a small ring and the score per criterion. */
 function criterion(c: CriterionScore): string {
   const measured = c.kpis.filter((k) => k.points != null).length
-  const label = c.score == null ? 'Not measured'
-    : `${fmt(c.score, 1)} / ${CRITERION_POINTS}`
   return `<div class="criterion" role="group"`
-    + ` aria-label="${escapeHtml(c.title)}: ${label}">`
-    + `<div class="crit-head">${ring(c.score)}<span>`
-    + `<b>${escapeHtml(c.title)}</b>`
-    + `<span class="mute small">${label} · ${measured} of `
+    + ` aria-label="${escapeHtml(c.title)}: ${label(c)}">`
+    + `${ring(c.score)}<span><b>${escapeHtml(c.title)}</b>`
+    + `<span class="mute small">${label(c)} · ${measured} of `
     + `${c.kpis.length} KPIs</span></span></div>`
-    + `<ul class="kpis"><li class="kpi-head"><span>KPI</span>`
+}
+
+/** The KPIs of one criterion against their targets, behind the strip's
+ * details toggle. */
+function kpiList(c: CriterionScore): string {
+  return `<div class="kpi-group"><b class="small">${escapeHtml(c.title)}`
+    + '</b><ul class="kpis"><li class="kpi-head"><span>KPI</span>'
     + '<span>Now</span><span>Target</span></li>'
     + `${c.kpis.map(kpiRow).join('')}</ul></div>`
 }
@@ -73,4 +83,5 @@ export function renderScorecard(card: Scorecard | null): void {
     : `<b>${fmt(card.total, 0)}</b><span class="mute"> / ${TOTAL_POINTS}`
       + ` · ${card.measured} of ${card.of} KPIs measured</span>`)
   fieldHtml('scorecard', card ? card.criteria.map(criterion).join('') : '')
+  fieldHtml('score-kpis', card ? card.criteria.map(kpiList).join('') : '')
 }
