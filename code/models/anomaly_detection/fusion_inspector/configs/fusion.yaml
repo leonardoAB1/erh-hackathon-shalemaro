@@ -7,7 +7,7 @@ output: ~/shalemaro-data/fusion   # decisions.jsonl and crops of `run`
 
 fusion:
   rule: max                 # max: one bad view flags the brick (recommended); mean: average of stream maxima
-  threshold: 3.0            # on the fused z-score; set it on BRICK level from validation bricks
+  threshold: 1.94           # fused z-score; 98th pct of good inspection frames on station recordings (calib.json)
   review_band: null         # e.g. 0.5 -> |fused - threshold| < 0.5 gives REVIEW instead of GOOD/DEFECT
   min_scores: 2             # fewer scored crops than this -> UNSURE
   end_after_s: 1.5          # brick cycle ends when the presence stream has not seen a brick this long
