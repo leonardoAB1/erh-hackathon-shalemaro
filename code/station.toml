@@ -342,12 +342,12 @@ fallback_pose = "vla_rest"
 # station and its placeholder line removed; the skills refuse it. Teach
 # with Save pose in the HMI's Tests view: it writes poses.toml in the data
 # folder (~/shalemaro-data), which overrides these tables.
-[poses.neutral]     # gripper raised, jaws straight down: a GUESS, teach it
-placeholder = true
+[poses.neutral]     # APPROXIMATE: gripper raised, jaws roughly down (FK: tip
+                    # 12 cm up, jaws 30 deg off vertical); refine with Save pose
 shoulder_pan = 0.0
-shoulder_lift = -40.0
+shoulder_lift = -60.0
 elbow_flex = 40.0
-wrist_flex = 70.0
+wrist_flex = 80.0
 wrist_roll = 0.0
 gripper = 1.5
 

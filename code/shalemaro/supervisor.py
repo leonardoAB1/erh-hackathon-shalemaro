@@ -234,6 +234,9 @@ class Supervisor:
     ) -> FailReason | None:
         if elapsed > self.chains[ctx.step].timeout_s:
             return FailReason.TIMEOUT
+        if getattr(skill, "unmonitored", False):
+            # A best-effort pose move (``policy.start_pose``) never fails.
+            return None
         # A skill in phases (``StartPoseSkill``) shows the monitors the
         # one that moves the arm now.
         moving = getattr(skill, "active", skill)

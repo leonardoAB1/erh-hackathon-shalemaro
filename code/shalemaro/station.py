@@ -567,7 +567,13 @@ def build_station(
 
     # the cell loads the calibration; use_calibration swaps these in
     ik_pick, ik_place = ik_skills(None)
-    home = NamedPoseSkill("home", pose_source(config.home_pose), arm)
+    home = NamedPoseSkill(
+        "home",
+        pose_source(config.home_pose),
+        arm,
+        best_effort=True,
+        fallback=pose_source(config.fallback_pose),
+    )
     loads: dict[Task, Any] = {}
     registry = Registry(
         config.models,
