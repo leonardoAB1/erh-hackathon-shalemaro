@@ -176,6 +176,43 @@ p {
   height: auto;
 }
 
+.cycle-overlay-diagram { position: relative; }
+
+.cycle-overlay {
+  position: absolute;
+  top: 34%;
+  bottom: 24%;
+  border: 1px solid #684390;
+  border-radius: .3rem;
+  background: rgb(154 92 206 / 20%);
+  color: #563478;
+  pointer-events: none;
+}
+
+.cycle-overlay span {
+  position: absolute;
+  bottom: calc(100% + .15em);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(.65rem, 1.45cqw, 1.1rem);
+  font-weight: bold;
+}
+
+/* The bounding boxes are relative to the 2400 by 304 cycle image. */
+.cycle-overlay-pick { bottom: 27.6%; left: 18.25%; right: 55.4%; }
+
+.cycle-overlay-inspect {
+  left: 46.1%;
+  right: 36.1%;
+  border-color: #996119;
+  background: rgb(231 158 48 / 22%);
+  color: #774708;
+}
+
+.cycle-overlay-inspect span { left: 45%; }
+
+.cycle-overlay-place { left: 78%; right: 16.9%; }
+
 .cycle-end {
   margin-top: 1.5em;
   padding: .6em .85em;
@@ -235,7 +272,7 @@ p {
   .team-name, .event { font-size: .8rem; }
   .challenges { grid-template-columns: 1fr; gap: 1rem; }
   .challenges, .cycle-diagram { margin-top: 1.5rem; }
-  .cycle-diagram img { min-width: 52rem; }
+  .cycle-diagram > img, .cycle-overlay-diagram { min-width: 52rem; }
   .challenges p, .cycle-end { font-size: 1rem; }
   .bar-row { grid-template-columns: 2.5em minmax(0, 1fr) 4em; }
 }

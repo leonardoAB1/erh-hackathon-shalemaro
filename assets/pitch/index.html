@@ -11,6 +11,7 @@
     <a href="#intro">Intro</a>
     <a href="#supervision">Challenges</a>
     <a href="#solution">Solution</a>
+    <a href="#solution-components">Components</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -82,6 +83,40 @@
                   After Place, go Home, then Log and end.">
       </div>
       <!-- /diagram -->
+      <p class="cycle-end">
+        After placement, go Home and log the cycle. Auto repeats until
+        the pick area is empty. Step runs one cycle.
+      </p>
+    </section>
+
+    <section class="slide" id="solution-components"
+             aria-labelledby="solution-components-title">
+      <h2 id="solution-components-title">Our solution</h2>
+      <div class="cycle-diagram" role="region"
+           aria-label="Cycle state machine with component overlays"
+           tabindex="0">
+        <div class="cycle-overlay-diagram">
+          <img src="architecture-cycle.png" width="2400" height="304"
+               alt="Start at Survey. If the area is empty, end. If a block
+                    is found, Pick then CheckGrasp. A missed grasp returns to
+                    Survey. If holding, Identify, Inspect, then Decide.
+                    An unsure verdict returns to Inspect. If still unsure,
+                    Ask, then Place. A verdict goes directly to Place.
+                    After Place, go Home, then Log and end.">
+          <div class="cycle-overlay cycle-overlay-pick" role="group"
+               aria-label="VLA: Pick, CheckGrasp, Identify">
+            <span aria-hidden="true">VLA</span>
+          </div>
+          <div class="cycle-overlay cycle-overlay-inspect" role="group"
+               aria-label="Anomalib: Inspect, Decide">
+            <span aria-hidden="true">Anomalib</span>
+          </div>
+          <div class="cycle-overlay cycle-overlay-place" role="group"
+               aria-label="VLA: Place">
+            <span aria-hidden="true">VLA</span>
+          </div>
+        </div>
+      </div>
       <p class="cycle-end">
         After placement, go Home and log the cycle. Auto repeats until
         the pick area is empty. Step runs one cycle.
