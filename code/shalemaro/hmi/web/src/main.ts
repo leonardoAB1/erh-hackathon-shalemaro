@@ -39,10 +39,11 @@ function schedule(part: keyof typeof dirty): void {
       renderStation()
       if (state.view === 'alarms') renderAlarms()
       if (state.view === 'tests') renderTests()
+      // The Models card is on the Process and the Performance views.
+      renderModels()
     }
     if (state.view === 'performance' && (todo.metrics || todo.snapshot)) {
       renderPerformance()
-      renderModels()
     }
   })
 }
