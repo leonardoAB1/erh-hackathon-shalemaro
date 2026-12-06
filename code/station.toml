@@ -163,9 +163,9 @@ kind = "ik"
 active = "patchcore"
 
 [[models.anomaly.candidates]]
-name = "patchcore"          # IR per brick of the inspect camera
+name = "patchcore"          # inspect camera IR, all 8 bricks
 kind = "openvino"
-device = "NPU"
+device = "GPU"              # 6.5 ms vs NPU 77 ms (architecture.md)
 precision = "FP16"
 
 [[models.anomaly.candidates]]
@@ -280,7 +280,7 @@ gripper = 0.0
 
 [inspect]           # Identify and Inspect on the inspect camera (detect/)
 # roi = [x, y, width, height]   # pixels in the 640x480 frame; unset = all
-device = "NPU"      # CPU | GPU | NPU, switchable live from the HMI
+device = "GPU"      # CPU | GPU | NPU, switchable live from the HMI
 precision = "FP16"  # FP32 | FP16 | INT8; falls back to another if missing
 model = "patchcore" # patchcore | anomalydino
 default_brick = "red_short"   # model for an unknown brick; with no model
