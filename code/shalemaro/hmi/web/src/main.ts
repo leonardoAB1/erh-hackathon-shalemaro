@@ -124,6 +124,12 @@ function act(el: HTMLElement): void {
       return send('set_device', { model: data.model, device: data.device })
     case 'model':
       return send('swap_model', { task: data.task, model: data.model })
+    case 'use-best':
+      return send('use_best', { task: data.task })
+    case 'reset-scores':
+      return send('reset_scores', {})
+    case 'market':
+      return send('set_market', { on: !(state.snapshot?.market ?? false) })
     case 'events-all':
       state.allEvents = !state.allEvents
       el.textContent = state.allEvents ? 'Fewer' : 'All'

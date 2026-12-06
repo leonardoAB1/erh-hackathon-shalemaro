@@ -312,8 +312,22 @@ class Registry:
         self._candidates[task][spec.name] = moved
         return moved
 
-    def views(self) -> list[ModelView]:
-        """What the HMI shows per task."""
+    def views(self, scoreboard: Any = None) -> list[ModelView]:
+        """What the HMI shows per task, with each candidate's score."""
+
+        def candidate(task: Task, s: ModelSpec) -> ModelCandidate:
+            if scoreboard is None:
+                return ModelCandidate(s.name, s.kind.value, s.device)
+            score = scoreboard.score(task.value, s.name)
+            return ModelCandidate(
+                s.name,
+                s.kind.value,
+                s.device,
+                score.tries,
+                score.wins,
+                score.mean_s,
+            )
+
         return [
             ModelView(
                 task=task.value,
@@ -322,10 +336,7 @@ class Registry:
                 kind=self.active(task).kind.value,
                 loaded=self.loaded(task),
                 error=self.errors.get(task, ""),
-                candidates=[
-                    ModelCandidate(s.name, s.kind.value, s.device)
-                    for s in self.candidates(task)
-                ],
+                candidates=[candidate(task, s) for s in self.candidates(task)],
             )
             for task in self.tasks()
         ]

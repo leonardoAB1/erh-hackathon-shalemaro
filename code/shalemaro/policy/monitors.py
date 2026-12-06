@@ -38,6 +38,7 @@ def stall_monitor(
     arm: ArmCommander,
     window_s: float = DEFAULT_STALL_WINDOW_S,
     min_motion: float = DEFAULT_MIN_MOTION,
+    learned_window_s: float | None = None,
 ) -> Monitor:
     """STALL when no body joint moved ``min_motion`` in ``window_s``.
 
@@ -62,9 +63,14 @@ def stall_monitor(
             return None
         body = np.array([v for k, v in sorted(joints.items()) if k != GRIPPER])
         history.append((elapsed, body))
-        while history and history[0][0] < elapsed - window_s:
+        window = window_s
+        if learned_window_s is not None and (
+            skill.strategy is Strategy.LEARNED
+        ):
+            window = learned_window_s
+        while history and history[0][0] < elapsed - window:
             history.popleft()
-        if elapsed - state["since"] < window_s or len(history) < 2:
+        if elapsed - state["since"] < window or len(history) < 2:
             return None
         stack = np.stack([b for _, b in history])
         motion = float(np.max(stack.max(axis=0) - stack.min(axis=0)))

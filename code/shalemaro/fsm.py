@@ -64,6 +64,9 @@ class Command(StrEnum):
     INSTALL_CALIBRATION = "install_calibration"
     SET_TRUTH = "set_truth"
     SAVE_POSE = "save_pose"
+    USE_BEST = "use_best"
+    RESET_SCORES = "reset_scores"
+    SET_MARKET = "set_market"
 
 
 ALLOWED: dict[Command, frozenset[RunState]] = {
@@ -94,6 +97,13 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
     Command.INSTALL_CALIBRATION: frozenset({RunState.IDLE, RunState.STOPPED}),
     Command.SET_TRUTH: frozenset(RunState),
     Command.SAVE_POSE: frozenset({RunState.IDLE, RunState.STOPPED}),
+    Command.USE_BEST: frozenset(
+        {RunState.IDLE, RunState.STOPPED, RunState.HELD}
+    ),
+    Command.RESET_SCORES: frozenset(
+        {RunState.IDLE, RunState.STOPPED, RunState.HELD}
+    ),
+    Command.SET_MARKET: frozenset(RunState),
 }
 """Run states in which each command is accepted."""
 
@@ -117,6 +127,9 @@ WHY_NOT: dict[Command, str] = {
     Command.INSTALL_CALIBRATION: "Stop the run first",
     Command.SET_TRUTH: "",
     Command.SAVE_POSE: "Stop the run first",
+    Command.USE_BEST: "Pause or stop the run first",
+    Command.RESET_SCORES: "Pause or stop the run first",
+    Command.SET_MARKET: "",
 }
 """Why a command is not available, shown next to the control."""
 

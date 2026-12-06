@@ -28,6 +28,10 @@ export const ALLOWED: Record<Command, RunState[]> = {
   install_calibration: ['idle', 'stopped'],
   set_truth: ALL,
   save_pose: ['idle', 'stopped'],
+  use_best: ['idle', 'stopped', 'held'],
+  reset_scores: ['idle', 'stopped', 'held'],
+  set_market: ['idle', 'running', 'holding', 'held', 'stopping', 'stopped',
+    'aborted', 'faulted'],
 }
 
 export const WHY_NOT: Record<Command, string> = {
@@ -50,6 +54,9 @@ export const WHY_NOT: Record<Command, string> = {
   install_calibration: 'Stop the run first',
   set_truth: '',
   save_pose: 'Stop the run first',
+  use_best: 'Pause or stop the run first',
+  reset_scores: 'Pause or stop the run first',
+  set_market: '',
 }
 
 export const SCREEN_WORDS: Record<RunState, string> = {

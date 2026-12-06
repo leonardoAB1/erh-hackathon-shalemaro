@@ -32,6 +32,8 @@ from typing import Any
 
 import numpy as np
 
+from shalemaro.bench.scoreboard import Scoreboard
+from shalemaro.bench.scoreboard import default_path as scores_path
 from shalemaro.config import CellConfig, poses_path, read_poses, save_pose
 from shalemaro.contracts import DeviceHealth, FailReason, Health, Strategy
 from shalemaro.fsm import Step
@@ -688,7 +690,11 @@ def build_station(
         orchestrator._own_fallbacks[Step.PICK] = pick
         orchestrator._own_fallbacks[Step.PLACE] = place
         supervisor.monitors[:] = [
-            stall_monitor(arm),
+            stall_monitor(
+                arm,
+                window_s=config.stall_window_s_classical,
+                learned_window_s=config.stall_window_s_learned,
+            ),
             *takeover_monitors(config, arm, joints, kinematics, cell),
         ]
         orchestrator.devices = station_health(session, depth, latest)
@@ -709,6 +715,7 @@ def build_station(
         return f"Calibration reloaded: {latest.world_source or 'unknown'}{px}"
 
     orchestrator.housekeeping = reload_calibration
+    orchestrator.scoreboard = Scoreboard(scores_path())
     supervisor.grasp_probe = grasp_probe(arm, gripper)
     orchestrator.bench = StationBench(
         cell, arm, joints, home_pose, use_calibration

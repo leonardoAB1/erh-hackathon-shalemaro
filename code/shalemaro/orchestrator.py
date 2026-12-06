@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from shalemaro import cell_tests
 from shalemaro.bench.paths import monitor_dir
+from shalemaro.bench.scoreboard import Scoreboard
 from shalemaro.bench.timing import STEP_COLUMNS, STEPS_FILE, append_row
 from shalemaro.config import OPERATOR_ID, CellConfig, Rules
 from shalemaro.contracts import (
@@ -97,6 +98,9 @@ STEP_STATION_ROLE: dict[Step, StationRole] = {
 STEP_TASKS: dict[Step, Task] = {Step.PICK: Task.PICK}
 """Motion steps whose learned skill comes from the model registry; Place
 picks its task by the target tray."""
+MARKET_TASKS = (Task.PICK, Task.PLACE_GOOD, Task.PLACE_BAD)
+"""Tasks whose model the market switches between blocks."""
+
 FALLBACK_TASKS: dict[Step, Task] = {
     Step.PICK: Task.PICK_FALLBACK,
     Step.PLACE: Task.PLACE_FALLBACK,
@@ -239,6 +243,12 @@ class Orchestrator:
         self.on_timing = on_timing
         self.on_set_device = on_set_device
         self.registry = registry
+        self.scoreboard = Scoreboard()
+        self.market = True
+        """Between blocks, switch each motion task to its best model."""
+        """Tries and wins per model; the station gives it a file."""
+        self._model_names: dict[str, tuple[str, str]] = {}
+        """Skill name to (task, model name) of the attempt being run."""
         self.bench = bench
         self.housekeeping = housekeeping
         """Called from ``tick`` about once a second while no motion runs,
@@ -541,10 +551,20 @@ class Orchestrator:
             chain.fallback = (
                 registry.cached(fallback_task) or self._own_fallbacks[step]
             )
+            if chain.fallback is not None:
+                self._model_names[chain.fallback.name] = (
+                    fallback_task.value,
+                    registry.active(fallback_task).name,
+                )
         task = self._step_task(step)
         if task is None or task not in registry.tasks():
             return
         chain.learned = registry.cached(task)
+        if chain.learned is not None:
+            self._model_names[chain.learned.name] = (
+                task.value,
+                registry.active(task).name,
+            )
         if chain.learned is None and registry.is_learned(task):
             self._event(
                 EventKind.FALLBACK,
@@ -911,10 +931,12 @@ class Orchestrator:
     def _on_attempt(self, attempt: Attempt, following: Skill | None) -> None:
         self._time(attempt.skill, attempt.device, attempt.duration_s)
         view = self._views.get(attempt.step)
+        label = self._score(attempt)
         if attempt.status.reason is None:
             self._event(
                 EventKind.STEP_DONE,
-                f"{attempt.step.value}: {attempt.skill}",
+                f"{attempt.step.value}: {label} SUCCEEDED in "
+                f"{attempt.duration_s:.1f} s",
                 step=attempt.step,
                 strategy=attempt.strategy,
                 duration_ms=attempt.duration_s * MS_PER_S,
@@ -924,8 +946,8 @@ class Orchestrator:
         if following is not None:
             self._fallbacks += 1
             text = (
-                f"{attempt.step.value}: {attempt.skill} {reason.value}, "
-                f"falling back to {following.name}"
+                f"{attempt.step.value}: {label} FAILED ({reason.value}"
+                f"{self._detail(attempt)}), falling back to {following.name}"
             )
             kind = EventKind.FALLBACK
             if view is not None:
@@ -934,7 +956,10 @@ class Orchestrator:
                 view.device = following.device
                 view.note = reason.value
         else:
-            text = f"{attempt.step.value}: {attempt.skill} {reason.value}"
+            text = (
+                f"{attempt.step.value}: {label} FAILED ({reason.value}"
+                f"{self._detail(attempt)})"
+            )
             kind = EventKind.STEP_FAILED
         self._event(
             kind,
@@ -944,6 +969,82 @@ class Orchestrator:
             reason=reason,
             duration_ms=attempt.duration_s * MS_PER_S,
         )
+
+    def _score(self, attempt: Attempt) -> str:
+        """Record ``attempt`` on the scoreboard; the model's name and its
+        record so far, for the event log."""
+        task, model = self._model_names.get(
+            attempt.skill, (attempt.step.value, attempt.skill)
+        )
+        reason = attempt.status.reason
+        score = self.scoreboard.record(
+            task,
+            model,
+            reason is None,
+            attempt.duration_s,
+            reason.value if reason is not None else "",
+        )
+        name = model if model == attempt.skill else f"{model} [{attempt.skill}]"
+        return f"{name} ({score.summary()})"
+
+    @staticmethod
+    def _detail(attempt: Attempt) -> str:
+        detail = attempt.status.detail
+        return f": {detail}" if detail else ""
+
+    def _cmd_use_best(self, task: str) -> tuple[bool, str]:
+        """Make the best-scoring tried candidate of ``task`` active."""
+        if self.registry is None:
+            return False, "Model swapping is not available"
+        names = [s.name for s in self.registry.candidates(task)]
+        best = self.scoreboard.best(task, names)
+        if best is None:
+            return False, f"No {task} model has been tried yet"
+        score = self.scoreboard.score(task, best)
+        ok, why = self._cmd_swap_model(task, best)
+        if ok:
+            self._event(
+                EventKind.COMMAND,
+                f"Best {task} model: {best} ({score.summary()})",
+            )
+        return ok, why
+
+    def _cmd_reset_scores(self) -> None:
+        self.scoreboard.reset()
+
+    def _cmd_set_market(self, on: bool) -> None:
+        self.market = bool(on)
+        state = "on" if self.market else "off"
+        self._event(EventKind.COMMAND, f"Market {state}")
+
+    def _run_market(self) -> None:
+        """After a block: each motion task takes the model the market
+        picks (``Scoreboard.market_pick``). A swap that fails keeps the
+        old model; the market never stops the run."""
+        registry = self.registry
+        if not self.market or registry is None:
+            return
+        for task in MARKET_TASKS:
+            if task not in registry.tasks():
+                continue
+            active = registry.active(task).name
+            names = [s.name for s in registry.candidates(task)]
+            pick = self.scoreboard.market_pick(task.value, names, active)
+            if pick == active:
+                continue
+            ok, why = self._change_model(
+                task, lambda r, t=task, p=pick: r.swap(t, p)
+            )
+            old = self.scoreboard.score(task.value, active).summary()
+            new = self.scoreboard.score(task.value, pick)
+            record = new.summary() if new.tries else "not tried yet"
+            text = (
+                f"Market: {task.value} now {pick} ({record}) instead of "
+                f"{active} ({old})"
+                if ok
+                else f"Market: could not switch {task.value} to {pick}: {why}"
+            )
+            self._event(EventKind.COMMAND, text)
 
     def tick(self) -> None:
         """Advances the run by what can be done now. Never blocks long."""
@@ -1256,6 +1357,7 @@ class Orchestrator:
                 )
             )
         self._event(EventKind.RUN, f"Block {self.cycle_index} done")
+        self._run_market()
         if self.mode is Mode.STEP:
             self._end_run("One cycle done")
             return
@@ -1285,7 +1387,10 @@ class Orchestrator:
             },
             devices=list(self.devices),
             metrics=self.metrics,
-            models=self.registry.views() if self.registry else [],
+            models=(
+                self.registry.views(self.scoreboard) if self.registry else []
+            ),
+            market=self.market,
             tests=self._tests_view(),
             truth=self.truth.get() if self.truth else None,
         )
