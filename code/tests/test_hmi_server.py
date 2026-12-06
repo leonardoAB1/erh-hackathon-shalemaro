@@ -133,3 +133,27 @@ def test_set_truth_round_trip(tmp_path: Path) -> None:
             card = receive_until(socket, "metrics")["data"]["scorecard"]
             assert card["of"] > 0
     assert (tmp_path / "truth.txt").read_text() == "good\n"
+
+
+def test_weekend_api(tmp_path: Path) -> None:
+    from shalemaro.bench.weekend import WeekendCache
+    from shalemaro.hmi.fake_weekend import write_fake_weekend
+
+    orchestrator, _cell, metrics = build_fake(load(), tmp_path, seed=1)
+    write_fake_weekend(tmp_path / "weekend", seed=1)
+    app = create_app(
+        orchestrator,
+        fake_cameras(),
+        metrics,
+        static_dir=tmp_path / "none",
+        weekend=WeekendCache(tmp_path / "weekend"),
+    )
+    with TestClient(app) as test_client:
+        data = test_client.get("/api/weekend").json()
+    assert data["windows"][0]["key"] == "weekend"
+    assert data["series"]["t"]
+
+
+def test_weekend_api_without_logs(client: TestClient) -> None:
+    data = client.get("/api/weekend").json()
+    assert data["phases"] == []

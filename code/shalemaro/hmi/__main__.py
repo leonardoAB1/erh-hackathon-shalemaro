@@ -22,8 +22,9 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from shalemaro.bench.paths import monitor_dir
+from shalemaro.bench.paths import data_dir, monitor_dir
 from shalemaro.bench.trials import BAD, GOOD
+from shalemaro.bench.weekend import WeekendCache
 from shalemaro.config import DEFAULT_CONFIG, CellConfig, load
 from shalemaro.hmi.truth import TRUTH_FILE, TruthFile, cycle_logger
 from shalemaro.orchestrator import (
@@ -122,7 +123,12 @@ def main() -> None:
         cameras = fake_cameras(args.videos)
         if args.preview_survey:
             add_overlay(OVERHEAD, survey_preview(config))
+        from shalemaro.hmi.fake_weekend import write_fake_weekend
+
         extra = fake_devices
+        weekend_root = folder / "weekend"
+        write_fake_weekend(weekend_root, args.seed)
+        weekend = WeekendCache(weekend_root)
         print(f"Fake mode, logs in {folder}")
     else:
         from shalemaro.hmi.metrics import MetricsSource
@@ -143,10 +149,13 @@ def main() -> None:
         orchestrator.truth = TruthFile(folder, args.truth)
         metrics = MetricsSource(folder)
         extra = None
+        weekend = WeekendCache(data_dir())
 
     import uvicorn
 
-    app = create_app(orchestrator, cameras, metrics, extra_devices=extra)
+    app = create_app(
+        orchestrator, cameras, metrics, extra_devices=extra, weekend=weekend
+    )
     print(f"HMI on http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

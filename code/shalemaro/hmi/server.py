@@ -5,6 +5,8 @@
   operator commands, each answered with an ack
 - ``/stream/{camera}``: MJPEG, downscaled, encoded only while watched
 - ``/api/snapshot``, ``/api/metrics``, ``/api/cameras``: JSON
+- ``/api/weekend``: the weekend story from the logs (``bench/weekend.py``),
+  built in a thread and cached
 - ``/``: the HMI page built into ``web/dist``, or a minimal page without it
 
 Messages on ``/ws``, server to client::
@@ -57,6 +59,12 @@ DEFAULT_STATIC_DIR = Path(__file__).resolve().parent / "web" / "dist"
 
 class MetricsReader(Protocol):
     def read(self) -> Metrics: ...
+
+
+class WeekendReader(Protocol):
+    def get(self) -> str:
+        """The weekend JSON as text."""
+        ...
 
 
 def camera_health(cameras: dict[str, CameraSource]) -> list[DeviceHealth]:
@@ -196,11 +204,12 @@ def create_app(
     static_dir: Path | None = DEFAULT_STATIC_DIR,
     extra_devices: Callable[[], list[DeviceHealth]] | None = None,
     tick_hz: float = TICK_HZ,
+    weekend: WeekendReader | None = None,
 ) -> Any:
     """The FastAPI app. Starts ticking the orchestrator on startup and
     sends an emergency stop on shutdown (Ctrl+C)."""
     from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-    from fastapi.responses import HTMLResponse, StreamingResponse
+    from fastapi.responses import HTMLResponse, Response, StreamingResponse
     from fastapi.staticfiles import StaticFiles
 
     class PageFiles(StaticFiles):
@@ -278,6 +287,16 @@ def create_app(
             {"name": name, "fps": round(cam.fps, 1)}
             for name, cam in cameras.items()
         ]
+
+    @app.get("/api/weekend")
+    async def api_weekend() -> Any:
+        if weekend is None:
+            from shalemaro.bench.weekend import empty
+
+            text = json.dumps(await asyncio.to_thread(empty))
+        else:
+            text = await asyncio.to_thread(weekend.get)
+        return Response(text, media_type="application/json")
 
     @app.get("/stream/{camera}")
     async def stream(camera: str, frames: int = 0) -> Any:
