@@ -233,7 +233,10 @@ scripts/hmi.sh --fake     # fake cell on the station screen
   is RealSense 243622060230, `inspect` is RealSense 243622060154, `gripper`
   is the USB camera Studio names by its index (`UVCCamera/10`). If the
   index changes, override it in `code/station.toml`:
-  `[cameras]` `gripper = "physicalai/camera/UVCCamera/<index>/frame"`.
+  `[cameras]` `gripper = "physicalai/camera/UVCCamera/<index>/frame"`. A
+  string value names a camera's service; a table such as
+  `[cameras.overhead]` holds its `serial` (which also names its RealSense
+  service and the depth stream) and its `intrinsics`.
   While the HMI is attached, a camera stays open after Studio closes it
 - Metrics come from the monitor folder: the newest `monitor-*.csv`,
   `steps.csv`, `cycles.csv` and `trials*.csv`. Keep `pixi run monitor`

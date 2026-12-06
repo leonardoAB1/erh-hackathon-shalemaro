@@ -38,6 +38,7 @@ from shalemaro.orchestrator import (
 from shalemaro.skills import CycleContext, SkillStatus, failed
 
 STUDIO_SECTION = "studio"
+CAMERAS_SECTION = "cameras"
 DEFAULT_PROJECT = "erh-2026"
 DEFAULT_ENVIRONMENT = "shalemaro-data"
 DEFAULT_PICK_TASK = "pick up the lego brick"
@@ -340,6 +341,7 @@ def build_station(
         OVERHEAD,
         OVERHEAD_SERIAL,
         add_overlay,
+        camera_serial,
     )
     from shalemaro.perception.frames import invert
     from shalemaro.perception.survey import draw_overlay
@@ -397,7 +399,7 @@ def build_station(
     inspect_camera = cameras[INSPECT]
     inspector = build_inspector(raw, inspect_camera.latest)
     depth = DepthTap(
-        raw.get("cameras", {}).get("overhead_serial", OVERHEAD_SERIAL)
+        camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
     cell = StationCell(
         config, cameras[OVERHEAD], depth, inspector, session, gripper.empty

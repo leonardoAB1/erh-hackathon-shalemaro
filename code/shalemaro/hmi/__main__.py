@@ -28,6 +28,7 @@ from shalemaro.perception.cameras import (
     CameraSource,
     fake_cameras,
     studio_cameras,
+    studio_services,
 )
 
 DEFAULT_HOST = "127.0.0.1"
@@ -35,8 +36,9 @@ DEFAULT_PORT = 8000
 DEFAULT_VIDEOS = DEFAULT_CONFIG.parents[1] / "data" / "videos"
 """Recorded clips for fake mode, in the gitignored data folder."""
 CAMERAS_SECTION = "cameras"
-"""Optional ``[cameras]`` table in station.toml: camera name to Studio
-service name, overriding ``perception.cameras.STUDIO_SERVICES``."""
+"""Optional ``[cameras]`` table in station.toml: a string value is a
+Studio service name, a table (``[cameras.overhead]``) holds the serial and
+intrinsics. See ``perception.cameras.studio_services``."""
 
 
 class StationNotWired(RuntimeError):
@@ -107,7 +109,9 @@ def main() -> None:
         from shalemaro.hmi.metrics import MetricsSource
 
         folder = monitor_dir()
-        cameras = studio_cameras(config.raw.get(CAMERAS_SECTION))
+        cameras = studio_cameras(
+            studio_services(config.raw.get(CAMERAS_SECTION))
+        )
         try:
             orchestrator = build_station(
                 config, cameras, cycle_logger(folder), timing_logger(folder)
