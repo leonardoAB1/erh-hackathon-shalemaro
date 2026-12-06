@@ -36,7 +36,17 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from shalemaro.detect.result import BAD, GOOD, DefectResult
+from shalemaro.detect.result import (
+    BAD,
+    BAD_EXPOSURE,
+    BLURRY,
+    CUT_OFF,
+    GOOD,
+    MOVING,
+    NO_BRICK,
+    TOO_SMALL,
+    DefectResult,
+)
 
 CODE_DIR = Path(__file__).resolve().parents[2]
 FUSION_SCRIPT = (
@@ -50,10 +60,30 @@ FUSION_SCRIPT = (
 DEFAULT_STREAM = "inspection"
 CAMERA = "inspect"
 MODEL_NAME = "yolo+{anomaly}"
-NO_BRICK = "no_brick"
-"""``defect_type`` when YOLO finds nothing: never sort an unseen brick as
-good. The score is then the threshold itself (finite, so it stays valid
-JSON for the HMI)."""
+# A frame that cannot be judged (no brick, or a gate failed) comes back
+# bad with its reason as ``defect_type`` (``result.SKIPPED``) and the
+# threshold as score (finite, so it stays valid JSON for the HMI). The
+# Inspector skips such frames; on its own it never sorts an unseen brick
+# as good.
+
+# Gates, as fusion_inspector.Stream.check (Marina's method, 7.1).
+BRIGHTNESS = (25.0, 230.0)
+"""Mean grey level a usable frame stays within."""
+CLIP_DARK = 5
+CLIP_BRIGHT = 250
+MAX_CLIPPED_PERCENT = 20.0
+MAX_MOTION_PERCENT = 0.5
+"""Share of pixels that changed since the previous frame."""
+MOTION_DIFF = 15
+"""Grey-level change that counts a pixel as moved."""
+MOTION_WIDTH = 160
+"""Width the frame is shrunk to before comparing."""
+EDGE_MARGIN_PX = 3
+MIN_BOX_FRACTION = 0.02
+"""Smallest box, as a share of the frame area."""
+GREY_WEIGHTS = (0.114, 0.587, 0.299)
+"""B, G, R weights of the grey level (as OpenCV)."""
+PERCENT = 100.0
 
 DEFAULT_THRESHOLD = 3.0
 DEFAULT_CONF = 0.25
@@ -175,6 +205,77 @@ class StreamSettings:
         )
 
 
+@dataclass
+class Gates:
+    """The ``gates:`` of one ``fusion.yaml`` stream."""
+
+    brightness: tuple[float, float] = BRIGHTNESS
+    max_clipped: float = MAX_CLIPPED_PERCENT
+    max_motion: float = MAX_MOTION_PERCENT
+    edge_margin: int = EDGE_MARGIN_PX
+    min_box: float = MIN_BOX_FRACTION
+    min_sharpness: float | None = None
+
+    @classmethod
+    def from_stream(cls, stream: dict) -> "Gates":
+        g = stream.get("gates") or {}
+        lo, hi = g.get("brightness", BRIGHTNESS)
+        sharp = g.get("min_sharpness")
+        return cls(
+            brightness=(float(lo), float(hi)),
+            max_clipped=float(g.get("max_clipped", MAX_CLIPPED_PERCENT)),
+            max_motion=float(g.get("max_motion", MAX_MOTION_PERCENT)),
+            edge_margin=int(g.get("edge_margin", EDGE_MARGIN_PX)),
+            min_box=float(g.get("min_box", MIN_BOX_FRACTION)),
+            min_sharpness=None if sharp is None else float(sharp),
+        )
+
+
+def grey(frame_bgr: np.ndarray) -> np.ndarray:
+    if frame_bgr.ndim == 2:
+        return frame_bgr.astype(np.float32)
+    weights = np.asarray(GREY_WEIGHTS, dtype=np.float32)
+    return frame_bgr[..., :3].astype(np.float32) @ weights
+
+
+def exposure_ok(gray: np.ndarray, gates: Gates) -> bool:
+    lo, hi = gates.brightness
+    clipped = ((gray <= CLIP_DARK) | (gray >= CLIP_BRIGHT)).mean() * PERCENT
+    return lo <= float(gray.mean()) <= hi and clipped <= gates.max_clipped
+
+
+def small_grey(gray: np.ndarray) -> np.ndarray:
+    """The frame shrunk to about ``MOTION_WIDTH`` wide by block means."""
+    step = max(1, gray.shape[1] // MOTION_WIDTH)
+    rows, cols = gray.shape[0] // step, gray.shape[1] // step
+    blocks = gray[: rows * step, : cols * step]
+    return blocks.reshape(rows, step, cols, step).mean(axis=(1, 3))
+
+
+def motion_percent(prev: np.ndarray | None, small: np.ndarray) -> float:
+    if prev is None or prev.shape != small.shape:
+        return 0.0
+    return float((np.abs(small - prev) > MOTION_DIFF).mean() * PERCENT)
+
+
+def box_inside(box: Box, width: int, height: int, margin: int) -> bool:
+    """False when the box touches the image edge (brick cut off)."""
+    x0, y0, x1, y1 = box
+    return (
+        x0 > margin
+        and y0 > margin
+        and x1 < width - 1 - margin
+        and y1 < height - 1 - margin
+    )
+
+
+def box_big_enough(
+    box: Box, width: int, height: int, min_fraction: float
+) -> bool:
+    x0, y0, x1, y1 = box
+    return (x1 - x0) * (y1 - y0) >= min_fraction * width * height
+
+
 class _YoloFinder:
     def __init__(self, weights: Path, settings: StreamSettings) -> None:
         from ultralytics import YOLO
@@ -211,8 +312,15 @@ class FusionDetector:
         mean: float = 0.0,
         std: float = 1.0,
         threshold: float = DEFAULT_THRESHOLD,
+        gates: Gates | None = None,
+        sharpness: Callable[[np.ndarray], float] | None = None,
     ) -> None:
         self.finder = finder
+        self.gates = gates or Gates()
+        self.sharpness = sharpness
+        """Sharpness of a grey crop (Marina's ``sharpness``); None skips
+        the blur gate."""
+        self.prev_small: np.ndarray | None = None
         self.scorer = scorer
         self.crop_fn = crop_fn
         self.settings = settings
@@ -258,6 +366,8 @@ class FusionDetector:
             mean=float(calib.get("mean", 0.0)),
             std=float(calib.get("std", 1.0)),
             threshold=float(fusion.get("threshold", DEFAULT_THRESHOLD)),
+            gates=Gates.from_stream(stream_cfg),
+            sharpness=lambda crop: module.sharpness(grey(crop)),
         )
 
     def _result(self, label: str, score: float, **kw: Any) -> DefectResult:
@@ -272,30 +382,59 @@ class FusionDetector:
             **kw,
         )
 
+    def _skipped(
+        self, reason: str, brick: str | None, start: float, **kw: Any
+    ) -> DefectResult:
+        self.last_crop = kw.pop("crop", None)
+        return self._result(
+            BAD,
+            self.threshold,
+            brick=brick,
+            defect_type=reason,
+            latency_ms=(time.perf_counter() - start) * MS_PER_S,
+            **kw,
+        )
+
     def infer(self, crop_bgr: np.ndarray, brick: str | None) -> DefectResult:
+        """One frame through the gates, YOLO, the crop and the model, in
+        the order of ``fusion_inspector.Stream.check``."""
         start = time.perf_counter()
+        gates = self.gates
+        gray = grey(crop_bgr)
+        if not exposure_ok(gray, gates):
+            return self._skipped(BAD_EXPOSURE, brick, start)
+        small = small_grey(gray)
+        motion = motion_percent(self.prev_small, small)
+        self.prev_small = small
         boxes, confs = self.finder.find(crop_bgr)
         k = pick_box(boxes, confs, self.settings.pick)
         if k is None:
-            self.last_crop = None
-            return self._result(
-                BAD,
-                self.threshold,
-                brick=brick,
-                defect_type=NO_BRICK,
-                latency_ms=(time.perf_counter() - start) * MS_PER_S,
-            )
+            return self._skipped(NO_BRICK, brick, start)
         box: Box = tuple(float(v) for v in boxes[k][:4])
+        height, width = gray.shape[:2]
+        xywh = xyxy_to_xywh(box)
+        if not box_inside(box, width, height, gates.edge_margin):
+            return self._skipped(CUT_OFF, brick, start, box=xywh)
+        if not box_big_enough(box, width, height, gates.min_box):
+            return self._skipped(TOO_SMALL, brick, start, box=xywh)
+        if motion > gates.max_motion:
+            return self._skipped(MOVING, brick, start, box=xywh)
         crop = self.crop_fn(
             crop_bgr, box, self.settings.pad, self.settings.crop_size
         )
+        if (
+            gates.min_sharpness is not None
+            and self.sharpness is not None
+            and self.sharpness(crop) < gates.min_sharpness
+        ):
+            return self._skipped(BLURRY, brick, start, box=xywh, crop=crop)
         self.last_crop = crop
         z = z_score(self.scorer.score(crop), self.mean, self.std)
         return self._result(
             verdict(z, self.threshold),
             z,
             brick=brick,
-            box=xyxy_to_xywh(box),
+            box=xywh,
             latency_ms=(time.perf_counter() - start) * MS_PER_S,
         )
 

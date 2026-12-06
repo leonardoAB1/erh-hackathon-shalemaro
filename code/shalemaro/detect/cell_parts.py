@@ -17,6 +17,8 @@ survey and grasp parts.
     default_brick = "red_short"  # model for an unknown brick; omit = fault
     min_confidence = 0.5
     isolate = false  # grey background and reframing like the dataset crops
+    frames = 5            # frames per inspection; the brick gets the highest
+    frame_interval_s = 0.1  # score of the judged ones (Marina's method)
     backend = "openvino"  # or "fusion": Marina's YOLO + Anomalib checkpoint
     # relative to code/
     fusion_config = "models/anomaly_detection/fusion_inspector/configs/\
@@ -25,6 +27,7 @@ fusion.yaml"
     fusion_python = "~/anomalib-env/bin/python"  # run it in a worker
 """
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,7 +41,7 @@ from shalemaro.detect.identify import (
     isolate_brick,
 )
 from shalemaro.detect.layout import DEFAULT_MODEL, DEFAULT_PRECISION
-from shalemaro.detect.result import DefectResult
+from shalemaro.detect.result import SKIPPED, DefectResult
 
 CROP_SIZE = 224
 """Side of the lego-t1-dataset crops the models were trained on."""
@@ -96,6 +99,11 @@ class InspectSettings:
     backend: str = OPENVINO_BACKEND
     fusion_config: str | None = None
     fusion_stream: str = "inspection"
+    frames: int = 1
+    """Frames per inspection. Frames the detector could not judge (no
+    brick, a failed gate) are skipped; the brick gets the highest score of
+    the rest."""
+    frame_interval_s: float = 0.1
     fusion_python: str | None = None
     """Python of the Anomalib environment; set, the detector runs there in
     a worker (``detect.fusion_worker``)."""
@@ -126,8 +134,10 @@ class Inspector:
         frame_source: FrameSource,
         detector: Detector,
         settings: InspectSettings | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.frame_source = frame_source
+        self.sleep = sleep
         self.detector = detector
         self.settings = settings or InspectSettings()
         self.last_crop: np.ndarray | None = None
@@ -163,8 +173,26 @@ class Inspector:
         return brick
 
     def inspect(self, brick: str | None) -> DefectResult:
-        crop = self.crop()
-        result = self.detector.infer(crop, brick)
+        """The brick's result over ``frames`` frames: the highest score of
+        the judged frames, or the last skipped one if none was judged
+        (labelled bad, so an unseen brick never passes)."""
+        best: tuple[DefectResult, np.ndarray] | None = None
+        last: tuple[DefectResult, np.ndarray] | None = None
+        count = max(1, int(self.settings.frames))
+        for i in range(count):
+            if i:
+                self.sleep(self.settings.frame_interval_s)
+            crop = self.crop()
+            result = self.detector.infer(crop, brick)
+            last = (result, crop)
+            if result.defect_type in SKIPPED:
+                continue
+            if best is None or result.score > best[0].score:
+                best = (result, crop)
+        # latency_ms stays the model's own, per frame; the orchestrator's
+        # step timer measures the whole inspection.
+        result, crop = best or last
+        self.last_crop = crop
         self.last_result = result
         return result
 
