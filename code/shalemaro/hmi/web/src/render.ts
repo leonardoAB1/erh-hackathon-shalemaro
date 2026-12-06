@@ -37,6 +37,7 @@ const SHORT_WORDS: Record<string, string> = {
 const FAST_MS = 10
 const PERCENT = 100
 const RUN_BUTTONS: Command[] = ['pause', 'resume', 'start', 'step', 'stop',
+  'skip_step',
   'reset']
 const ANSWER_WORDS: Record<Verdict, string> = {
   good: 'Good',

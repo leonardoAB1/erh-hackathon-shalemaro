@@ -98,6 +98,20 @@ STEP_STATION_ROLE: dict[Step, StationRole] = {
 STEP_TASKS: dict[Step, Task] = {Step.PICK: Task.PICK}
 """Motion steps whose learned skill comes from the model registry; Place
 picks its task by the target tray."""
+SKIP_TO: dict[Step, Step] = {
+    Step.SURVEY: Step.IDENTIFY,
+    Step.PICK: Step.IDENTIFY,
+    Step.CHECK_GRASP: Step.IDENTIFY,
+    Step.IDENTIFY: Step.INSPECT,
+    Step.INSPECT: Step.DECIDE,
+    Step.DECIDE: Step.PLACE,
+    Step.ASK: Step.PLACE,
+    Step.PLACE: Step.HOME,
+    Step.HOME: Step.LOG,
+}
+"""Where Skip goes from each station: the rest of the process. Skipping
+the pick means the operator handed the block to the gripper."""
+
 MARKET_TASKS = (Task.PICK, Task.PLACE_GOOD, Task.PLACE_BAD)
 """Tasks whose model the market switches between blocks."""
 
@@ -386,6 +400,31 @@ class Orchestrator:
         self._motion = False
         self.run_state = RunState.HOLDING
         self.cause = "Paused by the operator"
+
+    def _cmd_skip_step(self) -> tuple[bool, str] | None:
+        """Leave the current station and go on with the rest of the
+        process. A paused run skips the station it would resume at."""
+        held = self.run_state is RunState.HELD
+        step = (self._resume_step or Step.SURVEY) if held else self.step
+        target = SKIP_TO.get(step) if step is not None else None
+        if target is None:
+            return False, "Nothing to skip here"
+        self.supervisor.cancel()
+        self._motion = False
+        self.question = None
+        if held:
+            self._clear_alarms()
+            self._resume_step = None
+            self.cause = ""
+            self.run_state = RunState.RUNNING
+        self._event(
+            EventKind.FALLBACK, f"Skipped {step.value}: on to {target.value}"
+        )
+        if step is Step.SURVEY or step is Step.PICK:
+            if self.view is not None:
+                self.view.grasp_attempts = 0
+        self._enter(target)
+        return None
 
     def _cmd_resume(self) -> None:
         self.cause = ""

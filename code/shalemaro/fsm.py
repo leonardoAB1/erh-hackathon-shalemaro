@@ -67,6 +67,7 @@ class Command(StrEnum):
     USE_BEST = "use_best"
     RESET_SCORES = "reset_scores"
     SET_MARKET = "set_market"
+    SKIP_STEP = "skip_step"
 
 
 ALLOWED: dict[Command, frozenset[RunState]] = {
@@ -104,6 +105,7 @@ ALLOWED: dict[Command, frozenset[RunState]] = {
         {RunState.IDLE, RunState.STOPPED, RunState.HELD}
     ),
     Command.SET_MARKET: frozenset(RunState),
+    Command.SKIP_STEP: frozenset({RunState.RUNNING, RunState.HELD}),
 }
 """Run states in which each command is accepted."""
 
@@ -130,6 +132,7 @@ WHY_NOT: dict[Command, str] = {
     Command.USE_BEST: "Pause or stop the run first",
     Command.RESET_SCORES: "Pause or stop the run first",
     Command.SET_MARKET: "",
+    Command.SKIP_STEP: "Only while running or paused",
 }
 """Why a command is not available, shown next to the control."""
 

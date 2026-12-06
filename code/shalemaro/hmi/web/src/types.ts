@@ -15,7 +15,7 @@ export type Command =
   | 'ack' | 'answer' | 'set_strategy' | 'set_device' | 'swap_model'
   | 'bind_tag' | 'take_over' | 'run_test' | 'recalibrate'
   | 'install_calibration' | 'set_truth' | 'save_pose' | 'use_best'
-  | 'reset_scores' | 'set_market'
+  | 'reset_scores' | 'set_market' | 'skip_step'
 
 export interface Pose {
   frame: string

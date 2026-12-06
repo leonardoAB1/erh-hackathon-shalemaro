@@ -32,6 +32,7 @@ export const ALLOWED: Record<Command, RunState[]> = {
   reset_scores: ['idle', 'stopped', 'held'],
   set_market: ['idle', 'running', 'holding', 'held', 'stopping', 'stopped',
     'aborted', 'faulted'],
+  skip_step: ['running', 'held'],
 }
 
 export const WHY_NOT: Record<Command, string> = {
@@ -57,6 +58,7 @@ export const WHY_NOT: Record<Command, string> = {
   use_best: 'Pause or stop the run first',
   reset_scores: 'Pause or stop the run first',
   set_market: '',
+  skip_step: 'Only while running or paused',
 }
 
 export const SCREEN_WORDS: Record<RunState, string> = {
