@@ -5,13 +5,15 @@
 <!-- diagram: loop -->
 ```mermaid
 flowchart LR
-    top[Top camera] --> det[Anomalib detect]
-    side[Side camera] --> det
-    wrist[Wrist camera] --> pol
-    det --> sel[Policy select]
-    sel --> pol[ACT policy]
-    pol --> arm[SO-101 arm]
-    arm --> top
+    over[Overhead camera] --> survey[Survey]
+    survey --> pick[Pick]
+    grip[Gripper camera] --> pick
+    pick --> insp[Inspect camera]
+    insp --> det[Anomaly detect]
+    det --> place[Place]
+    place --> survey
+    ik[IK takeover] -.-> pick
+    ik -.-> place
 ```
 <!-- /diagram -->
 
@@ -59,21 +61,42 @@ role follows its AprilTag, not its colour. The HMI reads `Snapshot`
 
 | Camera | Device | Role |
 |--------|--------|------|
-| Top | RealSense D415 | Workspace overview, block positions, policy input |
-| Side | 4K webcam | Inspection: crops for Anomalib |
-| Wrist | SO-101 wrist camera | Policy input for grasping |
+| Overhead | RealSense D415 (243622060230) | Survey: tags, pick area, block poses and colors, depth; policy input |
+| Inspect | RealSense D415 (243622060154) | Identify and inspect the held brick |
+| Gripper | USB camera on the SO-101 wrist | Policy input for grasping |
 
-## Policies
+Studio owns the cameras and publishes them over shared memory (iceoryx2);
+the HMI reads them (`perception/cameras.py`). Serials and intrinsics are in
+`[cameras.*]` in `code/station.toml`.
 
-Three ACT policies, each trained from leader-arm demonstrations:
+## Models and skills
 
-- `pick`: pick a block and present it to the side camera
-- `sort_good`: place an accepted block in the good bowl
-- `sort_bad`: place a defective block in the bad bowl
+Every task has candidate models and one active, in `[models.<task>]` of
+`code/station.toml` (`shalemaro/models.py`). The operator swaps a model or
+its device from the HMI Models card between cycles (`swap_model`,
+`set_device`). A model is built the first time it is needed and kept until
+it is swapped or released.
 
-The orchestrator runs `pick`, reads the defect signal and runs the matching
-sort policy. A small VLA in place of the policy selector is compared against
-the ACT set once the loop works.
+| Task | Active | Other candidates |
+|---|---|---|
+| `pick` | ACT (Studio, GPU) | smolvla-ft, SmolVLA-h100gpu (GPU), `depth-pick`, `ik` |
+| `place_good`, `place_bad` | `ik` | `place-bin` |
+| `pick_fallback` | `ik` | `depth-pick` |
+| `place_fallback` | `ik` | `place-bin` |
+| `anomaly` | PatchCore IR (GPU) | AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion (CPU worker) |
+
+No learned place model exists yet, so place is classical. `depth-pick`
+(overhead depth and a taught pick map) and `place-bin` (AprilTag plate and
+IK) wrap the scripts in `shalemaro/classical/` and `policy/place_bin.py`
+(`policy/classical_skills.py`).
+
+**Takeover.** A learned step runs as `Chain(learned, fallback)` in the
+supervisor. The fallback (the active `pick_fallback` / `place_fallback`)
+starts in the same tick when the learned skill stalls, a joint nears its
+limit, the gripper tag disagrees with FK, the step times out, or the
+operator presses Take over. It plans from the arm's current joints, rises
+straight up when the tip is low, and skips the grasp when the jaws already
+hold the block (`CycleContext.extras`).
 
 ### Pick policy latency per device
 
@@ -93,14 +116,29 @@ joint state (6) and three 384x384 images; SmolVLA takes the state, three
 | smolvla-ft | GPU | 78.0 | 79.2 | 6.7 |
 | smolvla-ft | NPU | does not compile | - | - |
 
-ACT is the learned pick model (`pick_model` in `code/station.toml`), on the
-GPU: 19 times faster than SmolVLA there, and it also runs on the NPU. This
+ACT is the active pick model (`[models.pick]` in `code/station.toml`), on
+the GPU: 19 times faster than SmolVLA there, and it also runs on the NPU. This
 is the network alone, not a whole control step.
 
 ## Defect detection
 
-Anomalib trained on good blocks only, with augmentation, on crops of about
-150 px from the side camera. Output per block: label, score and mask.
+The inspect camera frames the held brick. Identify names the brick from
+its color (HSV) and the overhead survey's color; Inspect runs that brick's
+model and hands the policy layer a `DefectResult` (label, score, threshold,
+mask, box, device, latency). Decide looks again once when the score is
+within `unsure_band` of the threshold, then asks the operator.
+
+- **PatchCore / AnomalyDINO**: one OpenVINO IR per brick, trained on good
+  crops only (`lego-t1-dataset`). `[inspect] isolate = true` puts the brick
+  on grey and reframes it like those crops; without it, good bricks scored
+  as bad (94 % on station frames)
+- **Fusion** (Marina): YOLO finds the brick, Anomalib scores its masked crop,
+  z-score against `calib.json`. PyTorch on CPU, in a worker under
+  `~/anomalib-env` (about 62 ms)
+
+On labeled station recordings (good against defect frames): fusion AUROC
+0.835 (2 % good / 31 % defect flagged), PatchCore with isolate 0.73
+(7 % / 27 %), AnomalyDINO with isolate 0.70 (14 % / 43 %).
 
 ### Anomaly detector latency per device
 
@@ -125,6 +163,8 @@ background masking, which cannot be exported). Its IR matches the PyTorch
 checkpoint within 0.014 in score on 10 test images per brick.
 
 ## Defect type
+
+Not implemented yet: the detectors report `unknown`. The plan:
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
 mask). A second step names the kind of defect in that region:
@@ -154,6 +194,22 @@ The type is used in three places:
   defect to fix first
 - **Device placement**: the type model runs next to Anomalib on the NPU; its
   extra latency is measured with the step timer
+
+## Live app on the station
+
+| Process | Runs on | What |
+|---|---|---|
+| Studio (`scripts/studio.sh`) | CPU | arm driver, cameras, joint-targets control |
+| HMI (`scripts/hmi.sh`, Studio's Python) | CPU | orchestrator, supervisor, perception, FK/IK, registry, web UI on :8000 |
+| ACT / SmolVLA | GPU (via Studio) | pick policy |
+| PatchCore / AnomalyDINO IR | GPU (NPU switchable) | anomaly detection |
+| Fusion worker (`~/anomalib-env`) | CPU | Marina's YOLO plus Anomalib |
+| Monitor, backup (pixi) | CPU | power, thermals, logs; HF backup |
+
+The CPU runs the logic and the GPU and NPU the models, built only when a
+step first needs them. The HMI Tests view runs the calibration check, an
+IK hover test and recalibration; `calibration.json` reloads when it
+changes. Ctrl+C or STOP stops the arm.
 
 ## KPIs
 
