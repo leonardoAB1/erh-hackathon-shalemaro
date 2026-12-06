@@ -18,6 +18,7 @@ from shalemaro.models import Task
 from shalemaro.orchestrator import Orchestrator
 from shalemaro.policy.arm import JOINTS
 from shalemaro.policy.fake_arm import FakeArm
+from shalemaro.policy.ik_skill import PlanError
 from shalemaro.policy.joints import resolve_pose
 from shalemaro.policy.monitors import only_learned, stall_monitor
 from shalemaro.policy.start_pose import NamedPoseSkill, StartPoseSkill
@@ -39,6 +40,11 @@ GRIPPER = "gripper.pos"
 POSE = {j: 20.0 for j in JOINTS}
 GRIPPER_NOW = 15.0
 WINDOW_S = 3.0
+LIMIT_UNITS = 100.0
+LIMIT_MARGIN_UNITS = 5.0
+MIN_TIP_HEIGHT_M = 0.08
+JAWS_DOWN_COS = -0.7
+"""The approach axis points down within about 45 degrees."""
 
 
 class Clock:
@@ -86,7 +92,7 @@ def test_far_from_the_pose_moves_there_first_keeping_the_gripper() -> None:
 
 
 def test_near_the_pose_starts_the_skill_at_once() -> None:
-    arm = FakeArm(joints={j: 21.0 for j in JOINTS})
+    arm = FakeArm(joints={j: 29.0 for j in JOINTS})
     inner = FakeSkill("ACT", Strategy.LEARNED)
     skill = wrap(arm, inner)
     skill.start(CycleContext(Step.PICK))
@@ -171,13 +177,99 @@ def test_take_over_during_the_pre_move_counts_a_learned_failure() -> None:
     sup.begin(CycleContext(Step.PICK), 0.0)
     learned.premove.wait_planned(PLAN_TIMEOUT_S)
     sup.tick(0.1)
-    assert seen[-1] is learned.premove
+    assert seen == []  # no monitor during the pre-move
     assert sup.can_take_over
     assert sup.take_over(0.2)
     assert sup.learned_failures[Step.PICK] == 1
     assert sup.current is fallback
     assert fallback.starts == 1
     assert arm.holds == 1
+
+
+def test_a_failing_pre_move_still_runs_the_skill() -> None:
+    arm = FakeArm()
+    inner = FakeSkill("ACT")
+    skill = wrap(arm, inner)
+
+    def broken(ctx, joints):  # noqa: ANN001, ANN202
+        raise PlanError(FailReason.OUT_OF_REACH, "out of reach")
+
+    skill.premove.plan = broken  # type: ignore[method-assign]
+    skill.start(CycleContext(Step.PICK))
+    skill.premove.wait_planned(PLAN_TIMEOUT_S)
+    assert skill.poll().state is SkillState.RUNNING
+    assert inner.starts == 1
+    assert "out of reach" in skill.note
+
+
+def test_a_pre_move_that_never_arrives_gives_up_and_runs_the_skill() -> None:
+    arm = FakeArm(frozen=True)
+    inner = FakeSkill("ACT")
+    skill = wrap(arm, inner)
+    skill.premove.timeout_s = TICK_S
+    skill.start(CycleContext(Step.PICK))
+    poll_until_main(skill)
+    assert inner.starts == 1
+    assert "timed out" in skill.note
+
+
+def test_a_pose_that_fails_to_load_still_runs_the_skill() -> None:
+    def missing():  # noqa: ANN202
+        raise KeyError("no pose")
+
+    inner = FakeSkill("ACT")
+    skill = StartPoseSkill(inner, "neutral", missing, FakeArm(), Clock())
+    skill.start(CycleContext(Step.PICK))
+    assert inner.starts == 1
+    assert "no pose" in skill.note
+
+
+def test_no_monitor_fails_the_step_during_the_pre_move() -> None:
+    arm = FakeArm(frozen=True)
+    learned = wrap(arm, FakeSkill("ACT", Strategy.LEARNED, ticks=3))
+    sup = Supervisor({Step.PICK: Chain(Step.PICK, learned, None)})
+    sup.monitors.append(stall_monitor(arm, window_s=WINDOW_S))
+    sup.begin(CycleContext(Step.PICK), 0.0)
+    learned.premove.wait_planned(PLAN_TIMEOUT_S)
+    now = 0.0
+    outcome = None
+    for _ in range(MAX_POLLS):
+        now += TICK_S
+        outcome = sup.tick(now)
+        if outcome is not None:
+            break
+    assert outcome is not None and outcome.ok
+
+
+def test_best_effort_home_tries_the_fallback_then_carries_on() -> None:
+    arm = FakeArm(frozen=True)
+    tried: list[str] = []
+
+    def source(name, pose):  # noqa: ANN001, ANN202
+        return lambda: tried.append(name) or pose
+
+    home = NamedPoseSkill(
+        "home",
+        source("neutral", None),
+        arm,
+        clock=Clock(),
+        best_effort=True,
+        fallback=source("vla_rest", dict(POSE)),
+        timeout_s=TICK_S,
+    )
+    home.start(CycleContext(Step.HOME))
+    status = home.poll()
+    for _ in range(MAX_POLLS):
+        home.wait_planned(PLAN_TIMEOUT_S)
+        status = home.poll()
+        if status.state is not SkillState.RUNNING:
+            break
+    assert status.state is SkillState.DONE
+    assert tried == ["neutral", "vla_rest"]
+    assert "carrying on" in home.note  # the fallback timed out too
+    home.start(CycleContext(Step.HOME))
+    home.cancel()
+    assert home.poll().reason is FailReason.CANCELLED
 
 
 def test_learned_only_monitors_leave_the_pre_move_alone() -> None:
@@ -238,6 +330,9 @@ def test_default_config_start_poses() -> None:
 
 def test_placeholder_neutral_falls_back_to_vla_rest() -> None:
     raw = tomllib.loads(DEFAULT_CONFIG.read_text())
+    pose, used, _ = resolve_pose(raw, "neutral", "vla_rest")
+    assert used == "neutral" and pose is not None
+    raw["poses"]["neutral"]["placeholder"] = True
     pose, used, why = resolve_pose(raw, "neutral", "vla_rest")
     assert used == "vla_rest"
     assert "placeholder" in why
@@ -245,6 +340,23 @@ def test_placeholder_neutral_falls_back_to_vla_rest() -> None:
     assert pose["shoulder_lift.pos"] == pytest.approx(-97.0)
     none, used, _ = resolve_pose({}, "neutral", "vla_rest")
     assert none is None and used == ""
+
+
+def test_default_neutral_is_inside_the_limits_and_above_the_table() -> None:
+    pytest.importorskip("numpy")
+    from shalemaro.policy.joints import ArmJoints
+    from shalemaro.policy.kinematics import Kinematics
+
+    raw = tomllib.loads(DEFAULT_CONFIG.read_text())
+    pose, used, _ = resolve_pose(raw, "neutral")
+    assert used == "neutral" and pose is not None
+    for joint, value in pose.items():
+        if joint != GRIPPER:
+            assert abs(value) <= LIMIT_UNITS - LIMIT_MARGIN_UNITS
+    kin = Kinematics()
+    T = kin.fk(ArmJoints.from_config(raw["arm"]).to_radians(pose))
+    assert T[2, 3] > MIN_TIP_HEIGHT_M
+    assert T[2, 2] < JAWS_DOWN_COS
 
 
 def test_save_pose_writes_the_override_and_load_merges_it(tmp_path) -> None:  # noqa: ANN001
@@ -260,7 +372,7 @@ def test_save_pose_writes_the_override_and_load_merges_it(tmp_path) -> None:  # 
     assert pose == {j: pytest.approx(1.23) for j in JOINTS}
     # The tracked file is untouched, and without the override it is as
     # before.
-    assert "placeholder" in load(DEFAULT_CONFIG).raw["poses"]["neutral"]
+    assert load(DEFAULT_CONFIG).raw["poses"]["neutral"]["shoulder_pan"] == 0
     with pytest.raises(ValueError):
         save_pose(path, "../x", {})
 
