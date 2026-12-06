@@ -1,10 +1,13 @@
 # Shalemaro pitch
 
-The four slides introduce the challenge, explain the sorting loop, present
-station benchmark results and close with the live demo.
+The four slides introduce the picking task and edge deployment goal, explain
+the adaptability and safety challenges and the sorting loop, and close with
+the live demo.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
+
+The cover arm illustration uses the HMI's SO-101 CAD outline in its pick pose.
 
 Edit `index.html` and `pitch.css`, then rebuild the PDF from the repository
 root with Chrome or Chromium:
@@ -19,5 +22,5 @@ Replace `google-chrome` with your Chromium executable if needed. The
 browser's **Print** → **Save as PDF** dialog also works. Disable headers and
 footers and enable background graphics.
 
-See “Anomaly detector latency per device” in the
-[architecture notes](../../documentation/architecture.md).
+The third slide uses a left-to-right Mermaid render of the
+[Cycle state machine](../../documentation/diagrams/cycle.mmd).
