@@ -33,7 +33,9 @@ from shalemaro.orchestrator import (
     log_timing,
 )
 from shalemaro.perception.cameras import (
+    OVERHEAD,
     CameraSource,
+    add_overlay,
     fake_cameras,
     studio_cameras,
     studio_services,
@@ -157,6 +159,11 @@ def main() -> None:
         "--seed", type=int, default=None, help="fake mode random seed"
     )
     parser.add_argument(
+        "--preview-survey",
+        action="store_true",
+        help="fake mode: run the RGB survey overlay on the overhead feed",
+    )
+    parser.add_argument(
         "--truth",
         choices=(GOOD, BAD),
         default=None,
@@ -164,16 +171,20 @@ def main() -> None:
         f"(or {TRUTH_FILE} in the monitor folder)",
     )
     args = parser.parse_args()
+    if args.preview_survey and not args.fake:
+        parser.error("--preview-survey requires --fake")
     config = load(args.config)
 
     from shalemaro.hmi.server import create_app
 
     if args.fake:
-        from shalemaro.hmi.fake import build_fake, fake_devices
+        from shalemaro.hmi.fake import build_fake, fake_devices, survey_preview
 
         folder = Path(tempfile.mkdtemp(prefix="shalemaro-hmi-fake-"))
         orchestrator, _cell, metrics = build_fake(config, folder, args.seed)
         cameras = fake_cameras(args.videos)
+        if args.preview_survey:
+            add_overlay(OVERHEAD, survey_preview(config))
         extra = fake_devices
         print(f"Fake mode, logs in {folder}")
     else:

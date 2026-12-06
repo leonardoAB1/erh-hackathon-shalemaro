@@ -16,6 +16,9 @@ pixi run -e hmi python -m shalemaro.hmi --fake --videos ../data/videos
 Open http://127.0.0.1:8000. `--fake` drives a simulated cell with no
 robot. `--videos` loops recorded clips as the cameras.
 
+Add `--preview-survey` with `--fake --videos DIR` to run the RGB survey on
+`DIR/overhead.mp4` and show its brick colour labels in the Overhead camera.
+
 To work on the page with hot reload, run the server as above, then from
 this folder run `pnpm dev`. Vite proxies `/ws`, `/stream` and `/api` to
 `HMI_SERVER` (default `http://127.0.0.1:8000`).

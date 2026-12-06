@@ -30,6 +30,7 @@ from shalemaro.fsm import Step
 from shalemaro.hmi.metrics import MetricsSource
 from shalemaro.models import DEVICES, Kind, ModelSpec, Registry, Task
 from shalemaro.orchestrator import Orchestrator, Survey, log_cycle, log_timing
+from shalemaro.perception.cameras import Frame, Overlay
 from shalemaro.skills import DONE, RUNNING, CycleContext, SkillStatus, failed
 
 BRICKS = (
@@ -87,6 +88,21 @@ FAKE_MODELS = (
     ModelMetric("tags", "CPU", "FP32", "1x480x640", 6.5, 6.2, 8.0, 1),
 )
 """Models the fake run does not time itself."""
+
+
+def survey_preview(config: CellConfig) -> Overlay:
+    """Run the RGB survey on the fake overhead stream for HMI review."""
+    from shalemaro.perception.intrinsics import load_intrinsics
+    from shalemaro.perception.survey import analyse_frame, draw_overlay
+
+    intrinsics = load_intrinsics(config)
+
+    def overlay(frame: Frame) -> Frame:
+        return draw_overlay(
+            frame, analyse_frame(frame, None, intrinsics, config)
+        )
+
+    return overlay
 
 
 @dataclass

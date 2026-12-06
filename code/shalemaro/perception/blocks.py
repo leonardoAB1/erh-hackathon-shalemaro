@@ -52,15 +52,20 @@ BRICK_TYPES = (
 COLOR_HUE_SAT: dict[str, tuple[float, float]] = {
     "red": (178.0, 210.0),
     "yellow": (25.0, 200.0),
-    "lime": (40.0, 190.0),
-    "green": (77.0, 235.0),
-    "blue": (100.0, 250.0),
-    "pink": (165.0, 125.0),
+    "lime": (39.0, 183.75),
+    "green": (77.0, 234.0),
+    "blue": (99.5, 253.5),
+    "pink": (165.0, 114.0),
 }
 HUE_RANGE = 180.0
 HUE_WEIGHT = 1.0 / 10.0
 """A hue step of 10 costs as much as a saturation step of 60."""
 SAT_WEIGHT = 1.0 / 60.0
+MAX_COLOR_COST = 4.0
+MIN_COLOR_COST_GAP = 0.22
+UNKNOWN_COLOR = "unknown"
+FALLBACK_COLORS = frozenset({"lime", "green", "pink"})
+"""Only measured colours that each identify a single brick type."""
 
 BRICK_BY_COLOR_LENGTH: dict[tuple[str, str], str] = {
     ("red", "long"): "red_long",
@@ -103,11 +108,16 @@ class BrickCandidate:
     color: str
     length: str
     """long or short."""
-    brick: str
+    brick: str | None
     source: str
     """depth or color."""
     pose: Pose | None = None
     in_demo_area: bool = True
+
+    @property
+    def fallback_brick(self) -> str | None:
+        """A brick ID suitable for use when held-brick identification fails."""
+        return self.brick if self.color in FALLBACK_COLORS else None
 
     def block(self, index: int) -> Block | None:
         if self.pose is None:
@@ -115,22 +125,37 @@ class BrickCandidate:
         return Block(
             id=f"block_{index}",
             pose=self.pose,
-            brick=self.brick,
+            brick=self.fallback_brick,
             in_demo_area=self.in_demo_area,
+            color=self.color,
         )
 
 
+def _classify_hue_sat(
+    hue: NDArray[np.float64], saturation: NDArray[np.float64]
+) -> NDArray[np.int64]:
+    costs = []
+    for ref_hue, ref_sat in COLOR_HUE_SAT.values():
+        diff = np.abs(hue - ref_hue) % HUE_RANGE
+        diff = np.minimum(diff, HUE_RANGE - diff)
+        costs.append(
+            (diff * HUE_WEIGHT) ** 2
+            + ((saturation - ref_sat) * SAT_WEIGHT) ** 2
+        )
+    ranked = np.stack(costs)
+    best, next_best = np.partition(ranked, kth=1, axis=0)[:2]
+    accepted = (best <= MAX_COLOR_COST) & (
+        next_best - best >= MIN_COLOR_COST_GAP
+    )
+    return np.where(accepted, ranked.argmin(axis=0), -1)
+
+
 def classify_color(hue: float, saturation: float) -> str:
-    """Nearest colour of ``COLOR_HUE_SAT``, hue taken as circular."""
-
-    def cost(reference: tuple[float, float]) -> float:
-        diff = abs(hue - reference[0]) % HUE_RANGE
-        diff = min(diff, HUE_RANGE - diff)
-        return (diff * HUE_WEIGHT) ** 2 + (
-            (saturation - reference[1]) * SAT_WEIGHT
-        ) ** 2
-
-    return min(COLOR_HUE_SAT, key=lambda name: cost(COLOR_HUE_SAT[name]))
+    """Nearest supported colour, or unknown for weak or ambiguous samples."""
+    if saturation < MIN_SATURATION:
+        return UNKNOWN_COLOR
+    label = _classify_hue_sat(np.array([hue]), np.array([saturation]))[0]
+    return UNKNOWN_COLOR if label < 0 else tuple(COLOR_HUE_SAT)[label]
 
 
 def length_class(size: tuple[float, float]) -> str:
@@ -138,21 +163,10 @@ def length_class(size: tuple[float, float]) -> str:
     return "long" if large >= LONG_ASPECT * max(small, 1e-9) else "short"
 
 
-def brick_type(color: str, length: str) -> str:
+def brick_type(color: str, length: str) -> str | None:
+    if color == UNKNOWN_COLOR:
+        return None
     return BRICK_BY_COLOR_LENGTH[(color, length)]
-
-
-def _median_hue_sat(
-    hsv: NDArray[np.uint8], mask: NDArray[np.bool_]
-) -> tuple[float, float]:
-    hues = hsv[:, :, 0][mask].astype(float)
-    # Circular median: rotate so red does not straddle 0 and 179.
-    angles = hues * 2 * math.pi / HUE_RANGE
-    mean = math.atan2(np.sin(angles).mean(), np.cos(angles).mean())
-    shift = (mean * HUE_RANGE / (2 * math.pi)) % HUE_RANGE
-    centered = (hues - shift + HUE_RANGE / 2) % HUE_RANGE
-    hue = (float(np.median(centered)) + shift - HUE_RANGE / 2) % HUE_RANGE
-    return hue, float(np.median(hsv[:, :, 1][mask]))
 
 
 def _components(mask: NDArray[np.bool_], min_area: int) -> list:
@@ -171,29 +185,21 @@ def _components(mask: NDArray[np.bool_], min_area: int) -> list:
 def classify_pixels(
     hsv: NDArray[np.uint8], where: NDArray[np.bool_] | None = None
 ) -> NDArray[np.int64]:
-    """Index into ``COLOR_HUE_SAT`` per pixel; -1 where not coloured or
-    outside ``where``."""
+    """Index into ``COLOR_HUE_SAT`` per pixel, or -1 for unqualified pixels."""
     colored = (hsv[:, :, 1] >= MIN_SATURATION) & (hsv[:, :, 2] >= MIN_VALUE)
     if where is not None:
         colored &= where
-    hue = hsv[:, :, 0][colored].astype(float)
-    sat = hsv[:, :, 1][colored].astype(float)
-    costs = []
-    for ref_hue, ref_sat in COLOR_HUE_SAT.values():
-        diff = np.abs(hue - ref_hue) % HUE_RANGE
-        diff = np.minimum(diff, HUE_RANGE - diff)
-        costs.append(
-            (diff * HUE_WEIGHT) ** 2 + ((sat - ref_sat) * SAT_WEIGHT) ** 2
-        )
     labels = np.full(hsv.shape[:2], -1, dtype=np.int64)
-    if len(hue):
-        labels[colored] = np.argmin(np.stack(costs), axis=0)
+    if colored.any():
+        labels[colored] = _classify_hue_sat(
+            hsv[:, :, 0][colored].astype(float),
+            hsv[:, :, 1][colored].astype(float),
+        )
     return labels
 
 
 def split_by_color(
     region: NDArray[np.bool_],
-    hsv: NDArray[np.uint8],
     labels: NDArray[np.int64],
 ) -> list[tuple[NDArray[np.bool_], str]]:
     """Touching or stacked bricks of different colours, apart."""
@@ -213,9 +219,17 @@ def split_by_color(
         ]
     if parts:
         return parts
-    colored = region & (labels >= 0)
-    sample = colored if colored.any() else region
-    return [(region, classify_color(*_median_hue_sat(hsv, sample)))]
+    # Opening can remove thin colour fragments. Their votes can still
+    # identify the whole region if one colour has enough support.
+    accepted = labels[region & (labels >= 0)]
+    votes = np.bincount(accepted, minlength=len(names))
+    strongest = int(votes.argmax())
+    color = (
+        names[strongest]
+        if votes[strongest] >= MIN_COLOR_AREA_PX
+        else UNKNOWN_COLOR
+    )
+    return [(region, color)]
 
 
 def color_regions(
@@ -410,7 +424,7 @@ def find_blocks(
         source = "color"
     found = []
     for region in regions:
-        for part, color in split_by_color(region, hsv, labels):
+        for part, color in split_by_color(region, labels):
             ys, xs = np.nonzero(part)
             rect = cv2.minAreaRect(np.column_stack((xs, ys)).astype(np.float32))
             located = _locate(
