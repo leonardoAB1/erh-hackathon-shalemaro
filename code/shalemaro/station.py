@@ -401,6 +401,14 @@ def model_factories(
             done=done,
             backend=str(options.get("backend", settings.backend)),
         )
+        driving = getattr(session, "driving", None)
+        if not skill.loaded() and driving is not None and driving():
+            # Studio loads only while the arm is held: after a block the
+            # targets control still drives it (the market swaps here).
+            if arm is not None:
+                arm.hold()
+            else:
+                session.set_control(None)
         loads[spec.task] = skill.prepare()
         return wrapped(skill, spec)
 
