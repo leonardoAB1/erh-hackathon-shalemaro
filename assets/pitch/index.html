@@ -16,6 +16,8 @@
     <a href="#inspection-data">Inspection data</a>
     <a href="#brick-detection">Brick detection</a>
     <a href="#anomaly-detection">Defect scoring</a>
+    <a href="#pick-latency">Pick latency</a>
+    <a href="#defect-latency">Defect latency</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -243,6 +245,91 @@
       <p class="note">
         Offline crop validation reached 0.87 to 0.93 AUROC across the best
         model per camera, with 24 to 25 defective crops per view.
+      </p>
+    </section>
+
+    <section class="slide" id="pick-latency"
+             aria-labelledby="pick-latency-title">
+      <h2 id="pick-latency-title">Pick policy inference</h2>
+      <p class="lead" id="pick-latency-benchmark">
+        Median latency per call · OpenVINO FP32 · Intel Core Ultra X9 388H
+      </p>
+      <table class="benchmark" aria-describedby="pick-latency-benchmark">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">CPU</th>
+            <th scope="col">iGPU</th>
+            <th scope="col">NPU</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">ACT</th>
+            <td>59 ms</td>
+            <td><strong>4.1 ms</strong></td>
+            <td>8.0 ms</td>
+          </tr>
+          <tr>
+            <th scope="row">SmolVLA</th>
+            <td>1,949 ms</td>
+            <td><strong>78 ms</strong></td>
+            <td>Does not compile</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="cycle-end">
+        The iGPU is <strong>25× faster</strong> than CPU for SmolVLA and
+        <strong>14× faster</strong> for ACT. ACT also runs on the NPU.
+      </p>
+      <p class="note">
+        ACT uses three 384 × 384 images and joint state. SmolVLA uses three
+        512 × 512 images, joint state, a 48-token prompt and 50 × 32 noise.
+      </p>
+    </section>
+
+    <section class="slide" id="defect-latency"
+             aria-labelledby="defect-latency-title">
+      <h2 id="defect-latency-title">Defect check inference</h2>
+      <p class="lead" id="defect-latency-benchmark">
+        Mean latency per frame · OpenVINO FP16 · Intel Core Ultra X9 388H
+      </p>
+      <table class="benchmark" aria-describedby="defect-latency-benchmark">
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">CPU</th>
+            <th scope="col">iGPU</th>
+            <th scope="col">NPU</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">YOLO + AnomalyDINO (live)</th>
+            <td>100 ms</td>
+            <td><strong>10.4 ms</strong></td>
+            <td>23.9 ms</td>
+          </tr>
+          <tr>
+            <th scope="row">AnomalyDINO alone</th>
+            <td>74 ms</td>
+            <td><strong>3.9 ms</strong></td>
+            <td>47.9 ms</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="cycle-end">
+        The live pipeline is about <strong>10× faster</strong> on the iGPU
+        than on the CPU. Five frames take about 50 ms of iGPU inference.
+        The station samples frames 100 ms apart.
+      </p>
+      <p class="note">
+        Live pipeline: 640 × 480 frame, 640 × 640 YOLO input, 256 × 256 crop.
+        AnomalyDINO alone uses a 252 × 252 crop.
+      </p>
+      <p class="note">
+        The iGPU was fastest in both tables. Switch supported devices in
+        the HMI between runs.
       </p>
     </section>
 

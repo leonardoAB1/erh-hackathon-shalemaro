@@ -1,12 +1,14 @@
 # Shalemaro pitch
 
-The nine slides introduce the picking task and edge deployment goal, explain
+The eleven slides introduce the picking task and edge deployment goal, explain
 the adaptability and safety challenges and the sorting loop, highlight object
 detection, VLA and Anomalib, describe how we recorded SmolVLA
 demonstrations, cover the inspection datasets, brick detection and anomaly
-scoring, and close with the live demo. See the
+scoring, compare laptop inference latency across CPU, iGPU and NPU, and close
+with the live demo. See the
 [inspection methodology and station results](../../documentation/anomaly-detection.md)
-for the underlying measurements.
+and the [architecture benchmarks](../../documentation/architecture.md) for
+the underlying measurements.
 
 Open `index.html` in a browser or serve this directory with any static HTTP
 server. The HTML and stylesheet work offline.
