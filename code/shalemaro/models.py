@@ -249,6 +249,24 @@ class Registry:
         self._built[task] = model
         return model
 
+    def build(self, task: Task | str, name: str) -> Any:
+        """A candidate built on its own, not the active one, not cached:
+        for example a second camera's detector.
+
+        Raises:
+            ModelError: no such candidate, or its factory failed.
+        """
+        spec = self._candidates[Task(task)].get(name)
+        if spec is None or spec.kind is Kind.IK:
+            raise ModelError(f"no {task} model {name!r} to build")
+        factory = self._factories.get(spec.kind)
+        if factory is None:
+            raise ModelError(f"{name}: no {spec.kind} models here")
+        try:
+            return factory(spec)
+        except Exception as error:  # noqa: BLE001 - shown to the operator
+            raise ModelError(f"{name}: {error}") from error
+
     def release(self, task: Task | str) -> None:
         """Drop the built model; it is built again when next needed."""
         model = self._built.pop(Task(task), None)

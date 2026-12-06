@@ -21,7 +21,7 @@ an alarm, so cameras, survey and detector can be checked first.
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -466,6 +466,7 @@ def build_station(
     patch applied, and a person at the station before any run starts."""
     from shalemaro.detect.anomalib_ov import draw_heatmap
     from shalemaro.detect.cell_parts import Inspector, InspectSettings
+    from shalemaro.detect.multicam import EXTRA_CAMERAS, MultiInspector
     from shalemaro.perception.cameras import (
         INSPECT,
         OVERHEAD,
@@ -550,9 +551,34 @@ def build_station(
     inspect_settings = InspectSettings.from_config(raw)
     if registry.active(Task.ANOMALY).kind is Kind.FUSION:
         inspect_settings.isolate = False  # YOLO finds the brick in the ROI
-    inspector = Inspector(
-        cameras[INSPECT].latest, RegistryDetector(registry), inspect_settings
-    )
+    inspectors = {
+        INSPECT: Inspector(
+            cameras[INSPECT].latest,
+            RegistryDetector(registry),
+            inspect_settings,
+        )
+    }
+    extra = inspect_settings.extra.get(EXTRA_CAMERAS, {})
+    fusion_names = {
+        spec.name
+        for spec in registry.candidates(Task.ANOMALY)
+        if spec.kind is Kind.FUSION
+    }
+    for camera, model in extra.items():
+        try:
+            detector = registry.build(Task.ANOMALY, str(model))
+        except ModelError as error:
+            raise StationError(f"inspect camera {camera}: {error}") from error
+        # The [inspect] settings (isolate, frames, precision), but no ROI:
+        # the ROI is the inspect camera's, and fusion and full-frame models
+        # find the brick themselves. Fusion crops with YOLO, not isolate.
+        camera_settings = replace(inspect_settings, roi=None)
+        if str(model) in fusion_names:
+            camera_settings.isolate = False
+        inspectors[camera] = Inspector(
+            cameras[camera].latest, detector, camera_settings
+        )
+    inspector = MultiInspector(inspectors)
     depth = DepthTap(
         camera_serial(raw.get(CAMERAS_SECTION), OVERHEAD, OVERHEAD_SERIAL)
     ).start()
@@ -571,14 +597,21 @@ def build_station(
             return frame
         return draw_overlay(frame, cell.last_result)
 
-    def inspect_overlay(frame: np.ndarray) -> np.ndarray:
-        crop, result = inspector.last_crop, inspector.last_result
-        if crop is None or result is None:
-            return frame
-        return paste_crop(frame, draw_heatmap(crop, result), inspector)
+    def inspect_overlay(one: Any) -> Callable[[np.ndarray], np.ndarray]:
+        def draw(frame: np.ndarray) -> np.ndarray:
+            crop, result = one.last_crop, one.last_result
+            if crop is None or result is None:
+                return frame
+            return paste_crop(frame, draw_heatmap(crop, result), one)
+
+        return draw
 
     add_overlay(OVERHEAD, overhead_overlay)
-    add_overlay(INSPECT, inspect_overlay)
+    for camera, one in inspector.inspectors.items():
+        if camera == OVERHEAD:
+            # The overhead stream keeps its survey drawing.
+            continue
+        add_overlay(camera, inspect_overlay(one))
 
     orchestrator = Orchestrator(
         config,
