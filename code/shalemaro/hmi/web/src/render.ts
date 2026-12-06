@@ -368,7 +368,7 @@ function renderEvents(snapshot: Snapshot): void {
     .slice(-EVENTS_SHOWN).reverse()
   fieldHtml('events', events.map((e) => {
     const warn = e.kind === 'fallback' || e.kind === 'step_failed'
-    const mark = e.kind === 'fallback' ? icon('i-split')
+    const mark = e.kind === 'fallback' ? icon('i-swap')
       : e.kind === 'step_failed' ? icon('i-alert') : ''
     return `<li${warn ? ' class="warn"' : ''}><time>`
       + `${clock(toWall(e.time, snapshot, state.receivedMs))}</time>`

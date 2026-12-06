@@ -8,14 +8,14 @@ import { escapeHtml } from './model'
 import type { Health, Priority, RunState } from './types'
 
 const STATE_LOOK: Record<RunState, { icon: string, tone: string }> = {
-  idle: { icon: 'i-circle', tone: 'st-ink' },
-  running: { icon: 'i-play', tone: 'st-ink' },
-  holding: { icon: 'i-pause', tone: 'st-warn' },
-  held: { icon: 'i-pause', tone: 'st-warn' },
-  stopping: { icon: 'i-square', tone: 'st-mute' },
-  stopped: { icon: 'i-square', tone: 'st-mute' },
-  aborted: { icon: 'i-octagon-x', tone: 'st-bad' },
-  faulted: { icon: 'i-alert', tone: 'st-bad' },
+  idle: { icon: 'i-st-idle', tone: 'st-ink' },
+  running: { icon: 'i-st-run', tone: 'st-ink' },
+  holding: { icon: 'i-st-pause', tone: 'st-warn' },
+  held: { icon: 'i-st-pause', tone: 'st-warn' },
+  stopping: { icon: 'i-st-stop', tone: 'st-mute' },
+  stopped: { icon: 'i-st-stop', tone: 'st-mute' },
+  aborted: { icon: 'i-st-fault', tone: 'st-bad' },
+  faulted: { icon: 'i-st-fault', tone: 'st-bad' },
 }
 
 export function stateLabel(state: RunState | null | undefined,
@@ -52,21 +52,22 @@ export function prioBadge(priority: Priority): string {
     + ` fill="${ink}">${priority}</text></svg>`
 }
 
-const NE107: Record<Health, { letter: string, word: string }> = {
-  ok: { letter: '', word: 'OK' },
-  check: { letter: 'C', word: 'Function check' },
-  out_of_spec: { letter: 'S', word: 'Out of spec' },
-  maintenance: { letter: 'M', word: 'Maintenance' },
-  failure: { letter: 'F', word: 'Failure' },
+const NE107: Record<Health, { glyph: string, word: string }> = {
+  ok: { glyph: 'i-check', word: 'OK' },
+  check: { glyph: 'i-ne-bang', word: 'Function check' },
+  out_of_spec: { glyph: 'i-ne-query', word: 'Out of spec' },
+  maintenance: { glyph: 'i-wrench', word: 'Maintenance' },
+  failure: { glyph: 'i-x', word: 'Failure' },
 }
 
-/** NAMUR NE 107 status symbol, its words in the tooltip. */
+/** NAMUR NE 107 status symbol: a pictogram on its color, so it reads
+ * without knowing the letters. Its words are in the tooltip. */
 export function ne107(health: Health, name: string, text: string): string {
   const look = NE107[health] ?? NE107.failure
   const tip = escapeHtml(`${name}: ${look.word}${text ? `, ${text}` : ''}`)
   return `<span class="ne107 ne-${health}" role="img" tabindex="0"`
     + ` aria-label="${tip}" title="${tip}">`
-    + `${look.letter || icon('i-check')}</span>`
+    + `${icon(look.glyph)}</span>`
 }
 
 export function deviceChip(device: string | null | undefined): string {
