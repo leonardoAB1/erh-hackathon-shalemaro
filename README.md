@@ -11,13 +11,15 @@ across NPU, GPU and CPU.
 <!-- diagram: loop -->
 ```mermaid
 flowchart LR
-    top[Top camera] --> det[Anomalib detect]
-    side[Side camera] --> det
-    wrist[Wrist camera] --> pol
-    det --> sel[Policy select]
-    sel --> pol[ACT policy]
-    pol --> arm[SO-101 arm]
-    arm --> top
+    over[Overhead camera] --> survey[Survey]
+    survey --> pick[Pick]
+    grip[Gripper camera] --> pick
+    pick --> insp[Inspect camera]
+    insp --> det[Anomaly detect]
+    det --> place[Place]
+    place --> survey
+    ik[IK takeover] -.-> pick
+    ik -.-> place
 ```
 <!-- /diagram -->
 
