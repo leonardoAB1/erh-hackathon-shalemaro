@@ -63,6 +63,13 @@ $PY -m modal app list
 $PY -m modal app stop -y <app id>           # needs -y
 ```
 
+For the HMI's Weekend view, save the app list (start and stop of each run)
+to the monitor folder; the view reads it offline:
+
+```bash
+cd code && $PY -m shalemaro.bench.modal_runs collect   # monitor/modal_apps.json
+```
+
 Web: modal.com, workspace **`leonardo-acha`** (the station's login, not your
 personal one), app `shalemaro-finetune`.
 

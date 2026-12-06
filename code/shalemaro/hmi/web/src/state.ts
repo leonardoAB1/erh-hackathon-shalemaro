@@ -3,7 +3,8 @@
 import type { Metrics, Snapshot } from './types'
 import type { CommandResult } from './ws'
 
-export type View = 'process' | 'performance' | 'tests' | 'alarms'
+export type View =
+  'process' | 'performance' | 'tests' | 'alarms' | 'weekend'
 
 /** A snapshot older than this greys the main panel. */
 export const STALE_MS = 2000
