@@ -12,6 +12,9 @@
     <a href="#supervision">Challenges</a>
     <a href="#solution">Solution</a>
     <a href="#solution-components">Components</a>
+    <a href="#place">Placing</a>
+    <a href="#motion">Motion</a>
+    <a href="#runtime">Runtime</a>
     <a href="#conclusion">Conclusion</a>
   </nav>
   <main>
@@ -124,6 +127,107 @@
       <p class="cycle-end">
         After placement, go Home and log the cycle. Auto repeats until
         the pick area is empty. Step runs one cycle.
+      </p>
+    </section>
+
+    <section class="slide" id="place" aria-labelledby="place-title">
+      <h2 id="place-title">Placing: the bin from one camera frame</h2>
+      <div class="place">
+        <img src="calib-overhead.png" width="640" height="480"
+             alt="Overhead camera view: the arm, the orange bin with its
+                  AprilTag, the ChArUco board and the calibrated gripper
+                  axes drawn on the tip">
+        <div>
+          <ol class="steps">
+            <li><strong>Calibrate once:</strong> ChArUco sheet, 20 poses</li>
+            <li><strong>See the tag:</strong> green good, orange bad</li>
+            <li><strong>Pixel to table:</strong> a ray onto the table</li>
+            <li><strong>IK:</strong> joint angles closest to now</li>
+          </ol>
+          <p class="big">1 cm</p>
+          <p class="note">calibration error, no measuring tape</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" id="motion" aria-labelledby="motion-title">
+      <h2 id="motion-title">Smooth motion, then back to the VLA</h2>
+      <div class="motion">
+        <svg viewBox="0 0 760 330" role="img"
+             aria-label="Joint speed over one move: constant speed jumps
+                         up and down at once, minimum-jerk speed rises and
+                         falls smoothly from zero">
+          <line x1="40" y1="250" x2="720" y2="250" stroke="#849d91"
+                stroke-width="2"/>
+          <path d="M40,250 L40,149 L720,149 L720,250" fill="none"
+                stroke="#849d91" stroke-width="3" stroke-dasharray="10 8"/>
+          <path d="M40,250 L51,249 L63,247 L74,243 L85,238 L97,232 L108,225
+                L119,218 L131,209 L142,201 L153,191 L165,182 L176,172
+                L187,162 L199,153 L210,143 L221,134 L233,125 L244,116
+                L255,108 L267,100 L278,93 L289,86 L301,80 L312,75 L323,70
+                L335,67 L346,64 L357,62 L369,60 L380,60 L391,60 L403,62
+                L414,64 L425,67 L437,70 L448,75 L459,80 L471,86 L482,93
+                L493,100 L505,108 L516,116 L527,125 L539,134 L550,143
+                L561,153 L573,162 L584,172 L595,182 L607,191 L618,201
+                L629,209 L641,218 L652,225 L663,232 L675,238 L686,243
+                L697,247 L709,249 L720,250"
+                fill="none" stroke="#205c45" stroke-width="6"
+                stroke-linecap="round"/>
+          <text x="380" y="40" text-anchor="middle" font-weight="bold"
+                fill="#171b19">minimum-jerk: eases in and out</text>
+          <text x="380" y="200" text-anchor="middle"
+                fill="#4e5b53">constant speed: sudden start and stop</text>
+          <text x="40" y="292" fill="#4e5b53">start</text>
+          <text x="720" y="292" text-anchor="end" fill="#4e5b53">stop</text>
+          <text x="380" y="324" text-anchor="middle"
+                fill="#4e5b53">joint speed over one move</text>
+        </svg>
+        <ul class="facts">
+          <li><strong>Minimum-jerk path:</strong> zero speed and
+            acceleration at every stop</li>
+          <li><strong>Squeeze check:</strong> nothing held? Skip the bin,
+            go home</li>
+          <li><strong>Ends in the VLA rest pose:</strong> the next pick
+            starts where its demos started</li>
+        </ul>
+      </div>
+      <p class="takeaway">
+        Learn what is hard, compute what is solved: geometry places the
+        brick exactly, with no extra training data.
+      </p>
+    </section>
+
+    <section class="slide" id="runtime" aria-labelledby="runtime-title">
+      <h2 id="runtime-title">Every model on its fastest chip</h2>
+      <div class="stats">
+        <div>
+          <p class="big">4 ms</p>
+          <p><strong>ACT pick policy, GPU</strong></p>
+          <p class="note">CPU 59 ms, NPU 8 ms</p>
+        </div>
+        <div>
+          <p class="big">78 ms</p>
+          <p><strong>SmolVLA, 50 actions, GPU</strong></p>
+          <p class="note">25 times faster than CPU (1.9 s)</p>
+        </div>
+        <div>
+          <p class="big">10 ms</p>
+          <p><strong>Defect check per frame, GPU</strong></p>
+          <p class="note">10 times faster than CPU (100 ms)</p>
+        </div>
+      </div>
+      <ul class="facts facts-row">
+        <li><strong>OpenVINO IR:</strong> one export runs on CPU, GPU or
+          NPU</li>
+        <li><strong>FP16 on GPU:</strong> half the weights</li>
+        <li><strong>Fixed input shapes:</strong> NPU ready, device
+          switchable live in the HMI</li>
+        <li><strong>Async chunks:</strong> the arm moves while the next
+          chunk computes</li>
+      </ul>
+      <p class="source">
+        Inference only, measured on the Core Ultra X9 388H with OpenVINO
+        (documentation/architecture.md).
       </p>
     </section>
 
