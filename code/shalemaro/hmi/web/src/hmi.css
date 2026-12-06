@@ -7,8 +7,9 @@
    actions, saturated color only for abnormal states and alarms. A
    normal state is ink, never green.
 
-   Icons: outlined only, two sizes, --icon-sm inline with text and
-   --icon-md on buttons, the rail and status symbols. */
+   Icons: outlined glyphs in two sizes, --icon-sm inline with text and
+   --icon-md on buttons, the rail and status symbols. Machine states are
+   solid ISA-101 shapes; NE 107 health is a pictogram on its color. */
 
 :root {
   --icon-sm: 1rem;
@@ -347,6 +348,8 @@ button:disabled {
   font-weight: 800;
 }
 
+.ne107 .icon { width: 0.875rem; height: 0.875rem; stroke-width: 3; }
+
 .ne-item {
   display: inline-flex;
   align-items: center;
@@ -358,7 +361,7 @@ button:disabled {
 .ne-ok { background: var(--ok); }
 .ne-check { background: var(--warn); }
 .ne-out_of_spec { background: var(--p3); color: #1d1d22; }
-.ne-maintenance { background: var(--accent); }
+.ne-maintenance { background: #1f6fb2; }
 .ne-failure { background: var(--bad); }
 
 .tools {
@@ -410,11 +413,6 @@ button:disabled {
   letter-spacing: 0.05em;
 }
 
-.stop .icon {
-  width: var(--icon-md);
-  height: var(--icon-md);
-  stroke-width: 2.5;
-}
 
 /* A narrow bar folds Mode and Block into Details, then Devices too;
    Machine, Alarms and STOP always show. */
@@ -1162,7 +1160,7 @@ button:disabled {
   display: block;
   flex: none;
   height: 6.5rem;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 3 / 2;
 }
 
 .home-lines {
@@ -1339,57 +1337,27 @@ button:disabled {
   stroke-width: 2;
 }
 
-/* The camera's black glass and its lenses: dark in either theme, as on
-   the real D435, with a ring that keeps 3:1 on the glass. */
-.cam-glass { fill: var(--tape); stroke: var(--tape-edge); stroke-width: 1; }
-.cam-lens { fill: #2c2c33; stroke: #8a8a95; stroke-width: 1.25; }
-
 /* An AprilTag is printed black on white, in either theme; on a dark tile
    it keeps a light edge. */
 .tag-outer { fill: #111114; }
 .tag-inner { fill: #ffffff; }
 [data-theme='dark'] .tag-edge { stroke: var(--tape-edge); stroke-width: 1.5; }
 
-.spot-label {
-  fill: var(--mute);
-  font: 11px var(--font-sans);
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: var(--card);
-  stroke-width: 3px;
+/* The SO-101 traced from its CAD: printed parts light, the STS3215
+   servos dark, as on the station. Each part keeps its holes. */
+.so-part,
+.so-servo {
+  fill-rule: evenodd;
+  stroke-width: 1.5;
   stroke-linejoin: round;
 }
 
-/* The travel box has its own card-coloured ground, so a label's halo
-   matches what is around it on an active or alerted tile too. */
-.travel-bg {
-  fill: var(--card);
-  stroke: var(--draw);
-  stroke-width: 1.5;
-}
+.so-part { fill: var(--soft); stroke: var(--draw); }
+.so-servo { fill: #4a4a52; stroke: #2c2c33; }
+[data-theme='dark'] .so-servo { fill: #111114; stroke: var(--tape-edge); }
 
-@container travel (max-width: 12rem) {
-  .spot-label { display: none; }
-}
-
-/* Arm links: flat white capsules with an outline, as wide as a link in
-   the drawing's own units. */
-.capsule,
-.capsule-edge {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: none;
-}
-
-.capsule { stroke: var(--soft); stroke-width: 9; }
-.capsule-edge { stroke: var(--draw); stroke-width: 12; }
-
-.arm-dot {
-  fill: var(--accent);
-  stroke: var(--card);
-  stroke-width: 1.5;
-}
+/* The camera's view lines. */
+.sight { stroke-dasharray: 3 3; }
 
 /* -------------------------------------------------------------- tables */
 
