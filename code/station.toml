@@ -1,0 +1,347 @@
+# The sorting cell: stations, how each is found, rules and timeouts.
+# Read by shalemaro.config. A tray's role follows its tag, never its colour.
+# The plates carry tag36h11 ids 0, 1 and 2 ("PLATE #0..#2"): 1 is on the
+# green plate, 2 on the orange one, 0 is a spare.
+
+[cell]
+tag_family = "tag36h11"
+tag_size_m = 0.040    # black square of every tag; depth at the plate
+                      # tags gave 38 mm (6 Dec): 47.5 was the sticker
+
+[[station]]
+id = "pick_area"
+role = "pick_area"
+label = "Pick area"
+locator = "shape"   # the black taped square, fixed
+camera = "overhead"
+
+[[station]]
+id = "gripper"
+role = "gripper"
+label = "Gripper"
+locator = "live"
+camera = "gripper"
+
+[[station]]
+id = "inspect"
+role = "inspect"
+label = "Inspect"
+locator = "taught"
+camera = "inspect"
+
+[[station]]
+id = "good"
+role = "good_tray"
+label = "Good tray"
+locator = "tag"
+camera = "overhead"
+tag = 1
+
+[[station]]
+id = "bad"
+role = "bad_tray"
+label = "Bad tray"
+locator = "tag"
+camera = "overhead"
+tag = 2
+
+[[station]]
+id = "home"
+role = "home"
+label = "Home"
+locator = "taught"
+camera = "overhead"
+
+# The spare plate as a third tray, for example for review:
+# [[station]]
+# id = "review"
+# role = "defect_tray"
+# label = "Review"
+# locator = "tag"
+# camera = "overhead"
+# tag = 0
+# defect_type = "review"
+
+# A tray per defect type, when the kickoff rules route by type:
+# [[station]]
+# id = "missing_stud"
+# role = "defect_tray"
+# label = "Missing stud"
+# locator = "tag"
+# camera = "overhead"
+# tag = 9
+# defect_type = "missing_stud"
+
+[cameras.overhead]
+serial = "243622060230"
+
+# The camera's own colour intrinsics (pyrealsense2 stream profile, no
+# streaming needed). Without this table the nominal D415 values are used.
+[cameras.overhead.intrinsics]   # D415 243622060230, read 6 Dec, no distortion
+fx = 607.045
+fy = 605.953
+cx = 312.78
+cy = 233.911
+width = 640
+height = 480
+
+[pick_area]
+# The black tape square defines world: origin at the interior corner
+# nearest the robot base (base_px), x along the edge to the next corner
+# clockwise on screen, z up. Pixels are for the recorded camera pose.
+base_px = [250, 190]
+# Fallbacks when the tape contour is not found (the arm covers it).
+corners_px = [[313, 211], [428, 147], [500, 207], [379, 282]]
+# Outside tape corners, as in documentation/setup.md (depth extraction).
+outer_corners_px = [[286, 205], [427, 128], [530, 208], [380, 303]]
+plane_z_m = 0.0
+# Empty-table depth from `depth_replay reference`, in the data folder.
+depth_reference = "depth/extraction/tape-reference.npz"
+# Where the pick demos reached, in world metres; default the whole area.
+# demo_polygon_world = [[0.02, 0.02], [0.18, 0.02], [0.18, 0.12]]
+
+[calibration]
+# The tag on the gripper, for hand-eye and the live gripper pose. Without
+# it, hand-eye touches the 4 tape corners. Id 20 sits on the side of the
+# moving jaw, the same 40 mm square as the plates. Solve with
+# python -m shalemaro.perception.handeye_tag (recorded episodes).
+gripper_tag = 20
+gripper_tag_link = "moving_jaw_so101_v1_link"
+
+[studio]            # the Studio runtime session the HMI holds during a run
+host = "localhost:7860"
+project = "erh-2026"
+environment = "shalemaro-data"
+pick_model = "ACT"   # learned pick (smolvla-ft2, smolvla-ft, ...); remove for IK
+pick_task = "pick up the lego brick"
+pick_device = "GPU"              # CPU | GPU | NPU
+backend = "openvino"
+
+# Models per task, swappable from the HMI between cycles (shalemaro.models).
+# kind: studio (a Studio policy, by its name in Studio), openvino
+# (Anomalib IR per brick), fusion (Marina's YOLO + Anomalib checkpoint) or
+# ik (no model: the classical skill). device: CPU | GPU | NPU. A model is
+# built when first needed; without [models] the [studio] pick_model and
+# [inspect] keys decide. Listed: what is on the station on 6 Dec.
+[models.pick]
+active = "ACT"
+
+[[models.pick.candidates]]
+name = "ACT"                # act, studio/models/9dad47b2
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "smolvla-ft2"        # smolvla-ft fine-tuned on Modal, 24d19d04
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "smolvla-ft"         # smolvla fine-tuned on Modal, 6c05fd83
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "SmolVLA-h100gpu"    # smolvla, 906b5f98
+kind = "studio"
+device = "GPU"
+
+[[models.pick.candidates]]
+name = "ik"
+kind = "ik"
+
+# Classical skills (policy/classical_skills.py) run Sasank's scripts'
+# planning through the station's arm: depth pick needs the taught pick map
+# (python -m shalemaro.classical.pick teach), place-bin the saved plates
+# (python -m shalemaro.policy.place_bin --rescan).
+[[models.pick.candidates]]
+name = "depth-pick"         # overhead depth + taught pick map
+kind = "classical"
+
+[models.place_good]         # no learned place model yet
+active = "ik"
+
+[[models.place_good.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.place_good.candidates]]
+name = "place-bin"          # AprilTag plate, place_bin.plan
+kind = "classical"
+
+[models.place_bad]
+active = "ik"
+
+[[models.place_bad.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.place_bad.candidates]]
+name = "place-bin"
+kind = "classical"
+
+# The classical skill a learned step falls back to, or that takes it over
+# (operator or monitor). ik: the station's IK pick / IK place.
+[models.pick_fallback]
+active = "ik"
+
+[[models.pick_fallback.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.pick_fallback.candidates]]
+name = "depth-pick"
+kind = "classical"
+
+[models.place_fallback]
+active = "ik"
+
+[[models.place_fallback.candidates]]
+name = "ik"
+kind = "ik"
+
+[[models.place_fallback.candidates]]
+name = "place-bin"
+kind = "classical"
+
+[models.anomaly]
+active = "patchcore"
+
+[[models.anomaly.candidates]]
+name = "patchcore"          # inspect camera IR, all 8 bricks
+kind = "openvino"
+device = "GPU"              # 6.5 ms vs NPU 77 ms (architecture.md)
+precision = "FP16"
+
+[[models.anomaly.candidates]]
+name = "anomalydino"        # inspect camera IR, all 8 bricks, 252x252
+kind = "openvino"
+device = "GPU"              # 3.9 ms vs NPU 47.9 ms, CPU 74 ms (#143)
+precision = "FP16"
+
+[[models.anomaly.candidates]]
+name = "patchcore-gripper"  # gripper camera IR: red_short, blue_short
+kind = "openvino"
+device = "NPU"
+model = "patchcore"
+camera = "gripper"
+precision = "FP16"
+
+[[models.anomaly.candidates]]
+name = "fusion"             # YOLO + AnomalyDINO, PyTorch on CPU only
+kind = "fusion"
+device = "CPU"
+config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
+stream = "inspection"
+python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks them
+frames = 5                  # max over 5 gated frames (Marina's method)
+
+[rules]
+unsure_band = 0.05
+relooks = 1
+auto_unsure = "bad"
+max_grasp_attempts = 3
+route_defect_types = true
+
+[timeouts_s]
+pick = 30
+place = 20
+home = 15
+
+[strategy]          # auto | learned_only | classical_only
+pick = "auto"
+place = "auto"
+home = "auto"
+
+[supervisor]
+fallback_after = 3
+
+# The follower arm for the classical skills (policy/joints.py, ik_skill.py).
+# unit is Studio's robot setting: normalized (body -100..100, gripper
+# 0..100) or degrees. range_min and range_max are the follower's
+# calibration in Studio (servo ticks, read on 5 Dec). sign and trim_rad are
+# to be checked on the station: teach a pose, compare FK with the arm.
+[arm]
+unit = "normalized"
+
+[arm.joints.shoulder_pan]
+range_min = 730
+range_max = 3423
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.shoulder_lift]
+range_min = 908
+range_max = 3212
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.elbow_flex]
+range_min = 892
+range_max = 3086
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.wrist_flex]
+range_min = 990
+range_max = 3251
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.wrist_roll]
+range_min = 61
+range_max = 3937
+sign = 1
+trim_rad = 0.0
+
+[arm.joints.gripper]
+range_min = 2047
+range_max = 3466
+sign = 1
+trim_rad = 0.0
+
+# Gripper commands in robot units (0 closed, 100 open). empty: a grasp
+# that closes below it holds nothing. held_max: a reading between empty
+# and it counts as a block in the jaws when IK takes over. Check on the
+# station.
+[arm.gripper]
+open = 40.0
+close = 0.0
+empty = 3.0
+held_max = 30.0
+
+# Taught joint poses in robot units. PLACEHOLDERS: they must be taught on
+# the station (scripts/teach.sh --name home) and the
+# placeholder line removed; the skills refuse a placeholder pose.
+[poses.home]
+placeholder = true
+shoulder_pan = 0.0
+shoulder_lift = -95.0
+elbow_flex = 95.0
+wrist_flex = 60.0
+wrist_roll = 0.0
+gripper = 2.0
+
+[poses.inspect]
+placeholder = true
+shoulder_pan = 0.0
+shoulder_lift = -30.0
+elbow_flex = 30.0
+wrist_flex = 0.0
+wrist_roll = 0.0
+gripper = 0.0
+
+[inspect]           # Identify and Inspect on the inspect camera (detect/)
+# roi = [x, y, width, height]   # pixels in the 640x480 frame; unset = all
+device = "GPU"      # CPU | GPU | NPU, switchable live from the HMI
+precision = "FP16"  # FP32 | FP16 | INT8; falls back to another if missing
+model = "patchcore" # patchcore | anomalydino
+default_brick = "red_short"   # model for an unknown brick; with no model
+                              # at all the block is unsure (operator)
+min_confidence = 0.5
+isolate = true      # grey background and reframing like the dataset crops;
+                    # off, good bricks score as bad (94% on station frames)
+frame_interval_s = 0.1  # between frames when a model inspects several
+# backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
+# fusion_config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
+# fusion_stream = "inspection"

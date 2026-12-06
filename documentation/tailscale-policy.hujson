@@ -1,0 +1,26 @@
+// Access policy of the shalemaro-erh tailnet. The live copy is in the
+// Tailscale admin console (Access controls); keep this file in step with it.
+// Every user, admins included, reaches only the station. No laptop can open
+// a connection to another laptop, and the station cannot open one to a
+// laptop.
+{
+    // Only admins can put the station tag on a device.
+    "tagOwners": {
+        "tag:station": ["autogroup:admin"],
+    },
+
+    "grants": [
+        {"src": ["autogroup:member"], "dst": ["tag:station"], "ip": ["*"]},
+    ],
+
+    // Tailscale SSH into the station as any non-root user; the tailnet
+    // login replaces SSH keys.
+    "ssh": [
+        {
+            "action": "accept",
+            "src":    ["autogroup:member"],
+            "dst":    ["tag:station"],
+            "users":  ["autogroup:nonroot"],
+        },
+    ],
+}

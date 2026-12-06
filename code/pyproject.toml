@@ -17,6 +17,9 @@ packages = ["shalemaro"]
 [tool.ruff]
 line-length = 80
 src = ["."]
+# Marina's training and fusion scripts, kept as she wrote them so her
+# later pushes merge cleanly. Code the demo relies on moves into shalemaro/.
+extend-exclude = ["models/anomaly_detection"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -32,6 +35,7 @@ platforms = ["linux-64", "win-64", "osx-arm64"]
 [tool.pixi.dependencies]
 python = "3.12.*"
 numpy = ">=1.26"
+huggingface_hub = ">=2.6.0,<3"
 
 [tool.pixi.pypi-dependencies]
 shalemaro = { path = ".", editable = true }
@@ -40,8 +44,27 @@ shalemaro = { path = ".", editable = true }
 pytest = ">=8"
 ruff = ">=0.6"
 
+[tool.pixi.feature.hmi.dependencies]
+fastapi = "*"
+uvicorn = "*"
+opencv = "*"
+websockets = "*"
+httpx = "*"
+
+[tool.pixi.feature.hmi.tasks]
+hmi = "python -m shalemaro.hmi"
+
+[tool.pixi.feature.hmi-web.dependencies]
+nodejs = "*"
+pnpm = "*"
+
+[tool.pixi.feature.hmi-web.tasks]
+hmi-build = { cmd = "pnpm install && pnpm build", cwd = "shalemaro/hmi/web" }
+
 [tool.pixi.environments]
 default = { features = ["dev"], solve-group = "default" }
+hmi = { features = ["hmi", "dev"] }
+hmi-web = { features = ["hmi-web"], no-default-feature = true }
 
 [tool.pixi.tasks]
 test = "pytest tests"
@@ -50,3 +73,6 @@ fmt = "ruff format ."
 fmt-check = "ruff format --check ."
 monitor = "python -m shalemaro.bench.monitor"
 summary = "python -m shalemaro.bench.summary"
+weekend = "python -m shalemaro.bench.weekend"
+backup = "python -m shalemaro.backup backup"
+restore = "python -m shalemaro.backup restore --once"

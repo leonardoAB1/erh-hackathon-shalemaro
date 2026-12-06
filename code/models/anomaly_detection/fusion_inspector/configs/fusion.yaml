@@ -1,0 +1,43 @@
+# Live 3-stream inspection with late fusion (cameras/fusion_inspector.py).
+device: cpu                 # mps (Mac), cuda, or cpu
+period_s: 0.5               # how often every stream is checked
+presence_stream: inspection # this stream opens/closes a brick cycle (brick in view / gone)
+calibration: ~/shalemaro-data/models/marina/calib.json   # per-stream mean/std of GOOD scores (from `calibrate`); station data, not git
+output: ~/shalemaro-data/fusion   # decisions.jsonl and crops of `run`
+
+fusion:
+  rule: max                 # max: one bad view flags the brick (recommended); mean: average of stream maxima
+  threshold: 2.01           # z of the brick (max over 5 gated frames); 98th pct of good inspections, station recordings
+  review_band: null         # e.g. 0.5 -> |fused - threshold| < 0.5 gives REVIEW instead of GOOD/DEFECT
+  min_scores: 2             # fewer scored crops than this -> UNSURE
+  end_after_s: 1.5          # brick cycle ends when the presence stream has not seen a brick this long
+
+streams:
+  inspection:
+    source: 0               # camera index, a video file, or realsense:<serial>
+    yolo: ~/shalemaro-data/models/marina/yolo/inspection.pt
+    conf: 0.25
+    max_det: 1              # one held brick
+    pick: conf              # conf = most confident box; largest = biggest box
+    crop: {mode: masked, pad: 0.05}   # the crop the checkpoints were trained on (anomalib/crop.py)
+    anomaly: {model: AnomalyDINO, ckpt: ~/shalemaro-data/models/marina/anomalib/inspection_anomalydino.ckpt}
+    gates: {brightness: [25, 230], max_clipped: 20, max_motion: 0.5, edge_margin: 3, min_box: 0.02,
+            min_sharpness: null}   # set min_sharpness from good still crops (see `sharpness` in the log)
+  wrist:
+    source: 1
+    yolo: ~/shalemaro-data/models/marina/yolo/wrist.pt
+    conf: 0.25
+    max_det: 1
+    pick: largest
+    crop: {mode: masked, pad: 0.05}   # the crop the checkpoints were trained on (anomalib/crop.py)
+    anomaly: {model: AnomalyDINO, ckpt: ~/shalemaro-data/models/marina/anomalib/wrist_anomalydino.ckpt}   # or null = detect only
+    gates: {brightness: [25, 230], max_clipped: 20, max_motion: 0.5, edge_margin: 3, min_box: 0.02}
+  top:
+    source: 2
+    yolo: ~/shalemaro-data/models/marina/yolo/top.pt
+    conf: 0.25
+    max_det: 10             # several bricks on the table
+    pick: conf
+    crop: {mode: masked, pad: 0.05}   # the crop the checkpoints were trained on (anomalib/crop.py)
+    anomaly: {model: Patchcore, ckpt: ~/shalemaro-data/models/marina/anomalib/top_patchcore.ckpt}   # weak on the top camera; the cell uses the inspection stream
+    gates: {brightness: [25, 230], max_clipped: 20, max_motion: 2.0, edge_margin: 3, min_box: 0.0005}

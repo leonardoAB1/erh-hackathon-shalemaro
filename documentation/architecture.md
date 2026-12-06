@@ -5,42 +5,178 @@
 <!-- diagram: loop -->
 ```mermaid
 flowchart LR
-    top[Top camera] --> det[Anomalib detect]
-    side[Side camera] --> det
-    wrist[Wrist camera] --> pol
-    det --> sel[Policy select]
-    sel --> pol[ACT policy]
-    pol --> arm[SO-101 arm]
-    arm --> top
+    over[Overhead camera] --> survey[Survey]
+    survey --> pick[Pick]
+    grip[Gripper camera] --> pick
+    pick --> insp[Inspect camera]
+    insp --> det[Anomaly detect]
+    det --> place[Place]
+    place --> survey
+    ik[IK takeover] -.-> pick
+    ik -.-> place
 ```
 <!-- /diagram -->
+
+## Cycle state machine
+
+`shalemaro/orchestrator.py` runs one block per cycle. The run layer
+(ISA-88) is what the operator commands: Ready, Running, Paused, Stopped,
+Emergency stop, Fault. Auto mode loops until the pick area is empty; Step
+mode runs one cycle.
+
+<!-- diagram: cycle -->
+```mermaid
+stateDiagram-v2
+    [*] --> Survey
+    Survey --> Pick: block found
+    Survey --> [*]: area empty
+    Pick --> CheckGrasp
+    CheckGrasp --> Survey: missed
+    CheckGrasp --> Identify: holding
+    Identify --> Inspect
+    Inspect --> Decide
+    Decide --> Inspect: unsure
+    Decide --> Ask: still unsure
+    Decide --> Place: verdict
+    Ask --> Place
+    Place --> Home
+    Home --> Log
+    Log --> [*]
+```
+<!-- /diagram -->
+
+Pick, Place and Home run through the supervisor (`supervisor.py`): the
+learned skill (ACT, later a VLA) first, then the classical fallback (pose
+estimation and IK, or a taught pose) when a monitor fails it: timeout,
+stall, no grasp, block lost, out of reach, diverging, pose error. After
+three learned failures of a step in a run, the step goes to its fallback
+first. Every fallback is an event with its reason and is counted in
+`cycles.csv`.
+
+Stations, their tags and the rules live in `code/station.toml`. A tray's
+role follows its AprilTag, not its colour. The HMI reads `Snapshot`
+(`contracts.py`).
 
 ## Cameras
 
 | Camera | Device | Role |
 |--------|--------|------|
-| Top | RealSense D415 | Workspace overview, block positions, policy input |
-| Side | 4K webcam | Inspection: crops for Anomalib |
-| Wrist | SO-101 wrist camera | Policy input for grasping |
+| Overhead | RealSense D415 (243622060230) | Survey: tags, pick area, block poses and colors, depth; policy input |
+| Inspect | RealSense D415 (243622060154) | Identify and inspect the held brick |
+| Gripper | USB camera on the SO-101 wrist | Policy input for grasping |
 
-## Policies
+Studio owns the cameras and publishes them over shared memory (iceoryx2);
+the HMI reads them (`perception/cameras.py`). Serials and intrinsics are in
+`[cameras.*]` in `code/station.toml`.
 
-Three ACT policies, each trained from leader-arm demonstrations:
+## Models and skills
 
-- `pick`: pick a block and present it to the side camera
-- `sort_good`: place an accepted block in the good bowl
-- `sort_bad`: place a defective block in the bad bowl
+Every task has candidate models and one active, in `[models.<task>]` of
+`code/station.toml` (`shalemaro/models.py`). The operator swaps a model or
+its device from the HMI Models card between cycles (`swap_model`,
+`set_device`). A model is built the first time it is needed and kept until
+it is swapped or released.
 
-The orchestrator runs `pick`, reads the defect signal and runs the matching
-sort policy. A small VLA in place of the policy selector is compared against
-the ACT set once the loop works.
+| Task | Active | Other candidates |
+|---|---|---|
+| `pick` | ACT (Studio, GPU) | smolvla-ft, SmolVLA-h100gpu (GPU), `depth-pick`, `ik` |
+| `place_good`, `place_bad` | `ik` | `place-bin` |
+| `pick_fallback` | `ik` | `depth-pick` |
+| `place_fallback` | `ik` | `place-bin` |
+| `anomaly` | PatchCore IR (GPU) | AnomalyDINO IR (GPU), PatchCore gripper camera (NPU), fusion (CPU worker) |
+
+No learned place model exists yet, so place is classical. `depth-pick`
+(overhead depth and a taught pick map) and `place-bin` (AprilTag plate and
+IK) wrap the scripts in `shalemaro/classical/` and `policy/place_bin.py`
+(`policy/classical_skills.py`).
+
+**Takeover.** A learned step runs as `Chain(learned, fallback)` in the
+supervisor. The fallback (the active `pick_fallback` / `place_fallback`)
+starts in the same tick when the learned skill stalls, a joint nears its
+limit, the gripper tag disagrees with FK, the step times out, or the
+operator presses Take over. It plans from the arm's current joints, rises
+straight up when the tip is low, and skips the grasp when the jaws already
+hold the block (`CycleContext.extras`).
+
+### Pick policy latency per device
+
+One forward pass of each exported network, measured on the station
+(Core Ultra X9 388H, Arc B390 iGPU, AI Boost NPU) on 2026-12-06 with
+`shalemaro.bench.policies`, OpenVINO 2026.5, FP32, random inputs, after
+warmup. ACT ran 30 timed passes and SmolVLA 15. Inputs: ACT takes the
+joint state (6) and three 384x384 images; SmolVLA takes the state, three
+512x512 images, a 48-token prompt and 50x32 noise.
+
+| Model | Device | p50 ms | p95 ms | Compile s |
+|---|---|---|---|---|
+| ACT (`pick-demos`, 15 epochs) | CPU | 59.3 | 62.1 | 0.7 |
+| ACT | GPU | 4.1 | 4.1 | 3.5 |
+| ACT | NPU | 8.0 | 11.4 | 2.0 |
+| smolvla-ft | CPU | 1948.6 | 1980.9 | 4.9 |
+| smolvla-ft | GPU | 78.0 | 79.2 | 6.7 |
+| smolvla-ft | NPU | does not compile | - | - |
+
+ACT is the active pick model (`[models.pick]` in `code/station.toml`), on
+the GPU: 19 times faster than SmolVLA there, and it also runs on the NPU. This
+is the network alone, not a whole control step.
 
 ## Defect detection
 
-Anomalib trained on good blocks only, with augmentation, on crops of about
-150 px from the side camera. Output per block: label, score and mask.
+The inspect camera frames the held brick. Identify names the brick from
+its color (HSV) and the overhead survey's color; Inspect runs the active
+anomaly model and hands the policy layer a `DefectResult` (label, score,
+threshold, mask, box, device, latency). Decide looks again once when the
+score is within `unsure_band` of the threshold, then asks the operator.
+Two detectors are candidates of `[models.anomaly]`, swappable from the HMI:
+
+- **PatchCore / AnomalyDINO**: one OpenVINO IR per brick, trained on good
+  crops only (`lego-t1-dataset`), one frame. `[inspect] isolate = true`
+  puts the brick on grey and reframes it like those crops; without it, good
+  bricks scored as bad (94 % on station frames)
+- **Fusion** (Marina): YOLO finds the brick, Anomalib scores its masked
+  crop, z-score against `calib.json`; the brick gets the highest z over 5
+  gated frames 0.1 s apart (exposure, box at the edge, too small, motion).
+  An inspection with no judged frame scores the threshold, so it is unsure.
+  PyTorch on CPU, in a worker under `~/anomalib-env` (60 to 70 ms a frame,
+  0.56 to 0.74 s an inspection). Method, data and calibration:
+  [anomaly-detection.md](anomaly-detection.md)
+
+On labeled station recordings (good against defect): fusion AUROC 0.857
+over 5-frame inspections (3 % good / 37 % defect flagged at z 2.01), 0.835
+on single frames; PatchCore with isolate 0.73 (7 % / 27 %), AnomalyDINO
+with isolate 0.70 (14 % / 43 %), both single frames.
+
+### Anomaly detector latency per device
+
+PatchCore and AnomalyDINO IRs of the inspect camera, exported from the
+existing checkpoints with `shalemaro.detect.export`, measured on the
+station (Core Ultra X9 388H) on 2026-12-06: red_short, FP16, mean of 20
+runs after warmup.
+
+| Model | Device | Precision | Input | Mean ms |
+|---|---|---|---|---|
+| PatchCore red_short | GPU | FP16 | 1x3x256x256 | 6.5 |
+| PatchCore red_short | NPU | FP16 | 1x3x256x256 | 77.4 |
+| PatchCore red_short | CPU | FP16 | 1x3x256x256 | 79.4 |
+| AnomalyDINO red_short | GPU | FP16 | 1x3x252x252 | 3.9 |
+| AnomalyDINO red_short | NPU | FP16 | 1x3x252x252 | 47.9 |
+| AnomalyDINO red_short | CPU | FP16 | 1x3x252x252 | 74.0 |
+| YOLO + AnomalyDINO, inspection | CPU | FP32 | 640x480 -> 1x3x256x256 | 60 to 70 |
+
+The last row is Marina's pipeline per frame (YOLO on the frame, then the
+masked crop), PyTorch through the worker; one inspection takes 5 frames
+0.1 s apart, 0.56 to 0.74 s in all
+([anomaly-detection.md](anomaly-detection.md)).
+
+The detector runs on the GPU (`[models.anomaly]` in `code/station.toml`).
+The device stays switchable live from the HMI, so the NPU can be shown.
+AnomalyDINO exports from each brick's `latest` run (the v0 runs used
+background masking, which cannot be exported). Its IR matches the PyTorch
+checkpoint within 0.014 in score on 10 test images per brick.
 
 ## Defect type
+
+Not implemented yet: the detectors report `unknown`. The plan:
 
 Anomalib answers good or bad and returns where the defect is (anomaly map and
 mask). A second step names the kind of defect in that region:
@@ -71,6 +207,22 @@ The type is used in three places:
 - **Device placement**: the type model runs next to Anomalib on the NPU; its
   extra latency is measured with the step timer
 
+## Live app on the station
+
+| Process | Runs on | What |
+|---|---|---|
+| Studio (`scripts/studio.sh`) | CPU | arm driver, cameras, joint-targets control |
+| HMI (`scripts/hmi.sh`, Studio's Python) | CPU | orchestrator, supervisor, perception, FK/IK, registry, web UI on :8000 |
+| ACT / SmolVLA | GPU (via Studio) | pick policy |
+| PatchCore / AnomalyDINO IR | GPU (NPU switchable) | anomaly detection |
+| Fusion worker (`~/anomalib-env`) | CPU | Marina's YOLO plus Anomalib |
+| Monitor, backup (pixi) | CPU | power, thermals, logs; HF backup |
+
+The CPU runs the logic and the GPU and NPU the models, built only when a
+step first needs them. The HMI Tests view runs the calibration check, an
+IK hover test and recalibration; `calibration.json` reloads when it
+changes. Ctrl+C or STOP stops the arm.
+
 ## KPIs
 
 Full list of candidates with reasons: [kpis.md](kpis.md).
@@ -83,3 +235,43 @@ Full list of candidates with reasons: [kpis.md](kpis.md).
 
 Order of work: first make the loop work, then improve detection, then
 optimise speed against precision.
+
+### Live KPIs and the judging scorecard
+
+The HMI computes the KPIs once a second from the station logs
+(`code/shalemaro/hmi/metrics.py`) and scores them per judging criterion
+(`code/shalemaro/bench/scorecard.py`). The Performance view shows a ring
+per criterion out of 25, the total out of 100, and each KPI against its
+target. Each KPI scales linearly from its worst value (0) to its target
+(full marks); a criterion is the mean of its measured KPIs times 25. A
+KPI without data is not measured and does not count, so a criterion with
+no data has no score rather than zero.
+
+Truth has one source: `truth.txt` in the monitor folder, read every
+cycle, else `--truth`. The Good, Bad and ? buttons in the Last events card
+(`set_truth` command, allowed in every state) write that file and show its
+value. Every block logged after a click gets that truth in `trials.csv`; `?`
+writes `unknown`, so blocks are not logged as trials.
+
+| Criterion | KPI | Source | Target | Worst |
+|---|---|---|---|---|
+| Task | Sort success | trials: truth equals bowl | 95 % | 50 % |
+| Task | Escape rate | trials: bad blocks called good | 0 % | 20 % |
+| Task | Overkill rate | trials: good blocks called bad | 0 % | 30 % |
+| Task | Cycle time p50 | cycles.csv, last 20 | 20 s | 60 s |
+| Task | First-try grasp | cycles.csv, grasp_attempts 1 | 90 % | 40 % |
+| Task | Defect type accuracy | trials with a true type | 90 % | 25 % |
+| Intel | Models on GPU/NPU | active learned models | 100 % | 0 % |
+| Intel | NPU in use | monitor, NPU busy | 20 % | 0 % |
+| Intel | Models on OpenVINO | active learned models, IR | 100 % | 0 % |
+| Efficiency | Detector latency p50 | steps.csv, inspect step | 30 ms | 300 ms |
+| Efficiency | Package power | monitor, RAPL | 15 W | 45 W |
+| Efficiency | Energy per block | power x mean cycle | 300 J | 1500 J |
+| Efficiency | Thermal headroom | 100 C TjMax minus package | 30 C | 0 C |
+| Creativity | Throughput | cycles.csv | 3 /min | 0.5 /min |
+| Creativity | Demonstrations | not measured live yet | 50 | 0 |
+| Creativity | Models trained | not measured live yet | 4 | 0 |
+
+Classical (IK) steps are no model and do not count in the model shares.
+The detector latency is the whole inspect step as the cell times it,
+detector included.

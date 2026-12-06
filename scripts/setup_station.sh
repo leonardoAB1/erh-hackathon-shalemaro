@@ -12,6 +12,7 @@ ANOMALIB_ENV="${ANOMALIB_ENV:-$HOME/anomalib-env}"
 NODE_MAJOR="24"
 NVM_VERSION="v0.40.3"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DATA_DIR="${SHALEMARO_DATA_DIR:-$HOME/shalemaro-data}"
 
 step() { printf '\n== %s\n' "$1"; }
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -23,12 +24,46 @@ sudo apt-get install -y -q openssh-server tmux git curl ffmpeg libgl1 \
     build-essential g++
 sudo systemctl enable --now ssh
 
-step "No sleep, no suspend on lid close"
+step "Never sleep, lock or power down: lid, keys, idle, USB, Wi-Fi"
 sudo systemctl mask sleep.target suspend.target hibernate.target \
-    hybrid-sleep.target
+    hybrid-sleep.target suspend-then-hibernate.target
 sudo mkdir -p /etc/systemd/logind.conf.d
-printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n' \
-    | sudo tee /etc/systemd/logind.conf.d/no-lid-sleep.conf >/dev/null
+sudo tee /etc/systemd/logind.conf.d/no-lid-sleep.conf >/dev/null <<'CONF'
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+HandleLidSwitchDocked=ignore
+HandleSuspendKey=ignore
+HandleHibernateKey=ignore
+IdleAction=ignore
+CONF
+sudo systemctl kill -s HUP systemd-logind
+
+# Arms and cameras drop out when USB autosuspends them.
+sudo tee /etc/udev/rules.d/91-usb-no-autosuspend.rules >/dev/null <<'CONF'
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
+CONF
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=usb --action=add
+
+# Applies at the next Wi-Fi reconnect.
+sudo mkdir -p /etc/NetworkManager/conf.d
+sudo tee /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf >/dev/null <<'CONF'
+[connection]
+wifi.powersave = 2
+CONF
+
+# Desktop: no automatic suspend, no screen blank, no lock.
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+if has gsettings; then
+    power="org.gnome.settings-daemon.plugins.power"
+    gsettings set "$power" sleep-inactive-ac-type nothing
+    gsettings set "$power" sleep-inactive-battery-type nothing
+    gsettings set "$power" power-button-action nothing
+    gsettings set org.gnome.desktop.session idle-delay 0
+    gsettings set org.gnome.desktop.screensaver lock-enabled false
+    gsettings set org.gnome.desktop.screensaver idle-activation-enabled false
+fi
 
 step "Serial, camera, USB and GPU access for $USER"
 for group in dialout video plugdev render; do
@@ -69,23 +104,48 @@ step "Physical AI Studio ($STUDIO_BRANCH) in $STUDIO_DIR"
 if [ ! -d "$STUDIO_DIR/.git" ]; then
     git clone --branch "$STUDIO_BRANCH" "$STUDIO_REPO" "$STUDIO_DIR"
 else
+    # The events and targets patches change tracked files; take them out for
+    # the update.
+    python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR" --revert
+    python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR" --revert
     git -C "$STUDIO_DIR" fetch -q origin "$STUDIO_BRANCH"
     git -C "$STUDIO_DIR" checkout -q "$STUDIO_BRANCH"
     git -C "$STUDIO_DIR" pull -q --ff-only
 fi
 cd "$STUDIO_DIR/application/backend"
 [ -f .env ] || cp .env.example .env
+# All Studio data in the backed-up data folder (see documentation/setup.md).
+mkdir -p "$DATA_DIR/studio"
+if ! grep -q "^STORAGE_DIR=" .env; then
+    echo "STORAGE_DIR=$DATA_DIR/studio" >>.env
+fi
 uv sync --extra xpu
 cd "$STUDIO_DIR/application/ui"
 npm install
+
+# Studio records colour only; this lets its camera publisher send RealSense
+# depth for the depth recorder (see documentation/setup.md).
+"$STUDIO_DIR/application/backend/.venv/bin/python" \
+    "$REPO_DIR/scripts/patch_studio_depth.py"
+python3 "$REPO_DIR/scripts/patch_studio_events.py" "$STUDIO_DIR"
+# Joint targets and torque release for the HMI's classical skills.
+python3 "$REPO_DIR/scripts/patch_studio_targets.py" "$STUDIO_DIR"
+# Scalable SmolVLA start noise (stops the arm jitter, see vla-training.md).
+"$STUDIO_DIR/application/backend/.venv/bin/python" \
+    "$REPO_DIR/scripts/patch_studio_noise.py"
 
 step "Anomalib with OpenVINO and XPU in $ANOMALIB_ENV"
 if [ ! -x "$ANOMALIB_ENV/bin/python" ]; then
     uv venv "$ANOMALIB_ENV"
 fi
 VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "anomalib[openvino,xpu]"
+# YOLO brick finder of the fusion detector (shalemaro.detect.fusion).
+VIRTUAL_ENV="$ANOMALIB_ENV" uv pip install "ultralytics==8.4.228"
 
 step "This repo"
+if ! grep -q "SHALEMARO_DATA_DIR" "$HOME/.bashrc"; then
+    echo "export SHALEMARO_DATA_DIR=\"$DATA_DIR\"" >>"$HOME/.bashrc"
+fi
 cd "$REPO_DIR/code"
 pixi install
 
@@ -100,9 +160,10 @@ ls /dev/v4l/by-id/ 2>/dev/null || echo "  none found"
 cat <<MSG
 
 == Done. Still to do by hand (documentation/setup.md):
-  sudo systemctl restart systemd-logind   # lid setting
   log out and in again                    # group access
-  sudo tailscale up                       # join the team tailnet
+  sudo tailscale up --ssh --advertise-tags=tag:station --hostname=shalemaro
+                                          # join the team tailnet as the station
   modal setup (as this user, see the guide) and the Hugging Face token
-  bash scripts/studio.sh                  # start Physical AI Studio
+  cd code && pixi run hf auth login       # HF write token, for the backup
+  bash scripts/studio.sh                  # start Studio, monitor, backup
 MSG

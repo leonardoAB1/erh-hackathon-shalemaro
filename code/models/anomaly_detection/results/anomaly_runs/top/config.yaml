@@ -1,0 +1,21 @@
+model:
+  name: Patchcore
+  image_size: 256
+  params:
+    backbone: wide_resnet50_2
+    layers:
+    - layer2
+    - layer3
+    pre_trained: true
+    coreset_sampling_ratio: 0.1
+    num_neighbors: 9
+trainer:
+  max_epochs: 1
+  accelerator: auto
+data:
+  train_batch_size: 16
+  eval_batch_size: 16
+  num_workers: 0
+  seed: 0
+  root: /Users/mj/Documents/Projects/SO101-Anomaly-Detection/hackathon/train/data/anomalib/top
+config_file: /Users/mj/Documents/Projects/SO101-Anomaly-Detection/anomaly/configs/patchcore.yaml
