@@ -393,3 +393,12 @@ def test_settings_read_frames() -> None:
     raw = {"inspect": {"frames": 5, "frame_interval_s": 0.05}}
     s = InspectSettings.from_config(raw)
     assert (s.frames, s.frame_interval_s) == (5, 0.05)
+
+
+def test_detector_frames_win_over_settings() -> None:
+    det = SequenceDetector([result(0.5), result(1.0)])
+    det.frames = 2
+    insp = Inspector(
+        lambda: FRAME, det, InspectSettings(frames=1), sleep=lambda s: None
+    )
+    assert insp.inspect(None).score == 1.0

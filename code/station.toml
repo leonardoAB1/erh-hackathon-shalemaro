@@ -234,6 +234,7 @@ device = "CPU"
 config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 stream = "inspection"
 python = "~/anomalib-env/bin/python"  # worker: Studio's Python lacks them
+frames = 5                  # max over 5 gated frames (Marina's method)
 
 [rules]
 unsure_band = 0.05
@@ -340,6 +341,7 @@ default_brick = "red_short"   # model for an unknown brick; with no model
 min_confidence = 0.5
 isolate = true      # grey background and reframing like the dataset crops;
                     # off, good bricks score as bad (94% on station frames)
+frame_interval_s = 0.1  # between frames when a model inspects several
 # backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
 # fusion_config = "models/anomaly_detection/fusion_inspector/configs/fusion.yaml"
 # fusion_stream = "inspection"

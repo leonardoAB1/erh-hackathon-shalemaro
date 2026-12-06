@@ -17,8 +17,9 @@ survey and grasp parts.
     default_brick = "red_short"  # model for an unknown brick; omit = fault
     min_confidence = 0.5
     isolate = false  # grey background and reframing like the dataset crops
-    frames = 5            # frames per inspection; the brick gets the highest
-    frame_interval_s = 0.1  # score of the judged ones (Marina's method)
+    frames = 1            # frames per inspection; the brick gets the highest
+    frame_interval_s = 0.1  # score of the judged ones (Marina's method).
+                            # A model's own ``frames`` option wins.
     backend = "openvino"  # or "fusion": Marina's YOLO + Anomalib checkpoint
     # relative to code/
     fusion_config = "models/anomaly_detection/fusion_inspector/configs/\
@@ -100,9 +101,10 @@ class InspectSettings:
     fusion_config: str | None = None
     fusion_stream: str = "inspection"
     frames: int = 1
-    """Frames per inspection. Frames the detector could not judge (no
-    brick, a failed gate) are skipped; the brick gets the highest score of
-    the rest."""
+    """Frames per inspection, unless the detector has its own ``frames``
+    (a ``[models.anomaly]`` option). Frames the detector could not judge
+    (no brick, a failed gate) are skipped; the brick gets the highest
+    score of the rest."""
     frame_interval_s: float = 0.1
     fusion_python: str | None = None
     """Python of the Anomalib environment; set, the detector runs there in
@@ -178,7 +180,8 @@ class Inspector:
         (labelled bad, so an unseen brick never passes)."""
         best: tuple[DefectResult, np.ndarray] | None = None
         last: tuple[DefectResult, np.ndarray] | None = None
-        count = max(1, int(self.settings.frames))
+        frames = getattr(self.detector, "frames", None)
+        count = max(1, int(frames or self.settings.frames))
         for i in range(count):
             if i:
                 self.sleep(self.settings.frame_interval_s)
