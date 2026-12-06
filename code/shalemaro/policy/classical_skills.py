@@ -31,6 +31,8 @@ from shalemaro.contracts import FailReason, StationRole, Strategy
 from shalemaro.policy.arm import ArmCommander
 from shalemaro.policy.ik_skill import (
     GRIP_SETTLE_S,
+    LIFT_HEIGHT_M,
+    RISE_TOL_M,
     PlanError,
     Waypoint,
     _WaypointSkill,
@@ -70,6 +72,11 @@ CLEAR_VIEW = "clear_view"
 """Label of the move home before the depth pick looks for a brick."""
 HOME_TOL = 3.0
 """Station units: a body joint this close to home is already there."""
+RISE = "clear"
+"""Label of the straight-up move before going home, as the IK skills'."""
+CLEAR_HEIGHT_M = LIFT_HEIGHT_M
+"""Tip height above the table to rise to when no home pose is taught, or
+the home height is out of reach straight up."""
 DROP = "drop"
 ABOVE = "above"
 UP = "up"
@@ -183,7 +190,12 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
     colour (any, if none matches) inside the taught area and moves:
     hover, descend, close (grasp checked), lift, then the inspect pose.
     Taking over with the block already in the jaws, it closes, goes home
-    and to inspect.
+    and to inspect. Before going home with the tip low, it rises straight
+    up first (to the home pose's height), so a held block is not dragged
+    across the table.
+
+    Heights use Sasank's convention: URDF radians are the driver degrees
+    of the arm joints, as in ``place_bin``.
     """
 
     name = DEPTH_PICK
@@ -198,10 +210,12 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
         map_path: Path | None = None,
         frames: Frames | None = None,
         detect: Detect | None = None,
+        kinematics: Any = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(arm, clock)
         self.units = units
+        self.kinematics = kinematics
         self.inspect = dict(inspect) if inspect else None
         self.gripper = gripper or GripperSettings()
         self.map_path = map_path
@@ -250,6 +264,40 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
             if j != GRIPPER and j in joints
         )
 
+    def _kinematics(self) -> Any:
+        if self.kinematics is None:
+            from shalemaro.policy.kinematics import Kinematics
+
+            self.kinematics = Kinematics()
+        return self.kinematics
+
+    def _urdf(self, q_deg: Sequence[float]) -> np.ndarray:
+        return np.radians(np.asarray(q_deg, float)[: len(ARM_JOINTS)])
+
+    def _rise(
+        self, joints: Mapping[str, float], home: Sequence[float] | None
+    ) -> Waypoint | None:
+        """Straight up from where the tip is, keeping the jaws' angle, to
+        the home pose's height; None when high enough or out of reach."""
+        kin = self._kinematics()
+        q = self._urdf(self.units.to_driver(joints))
+        pose = kin.fk(q)
+        heights = [CLEAR_HEIGHT_M]
+        if home is not None:
+            heights.insert(0, float(kin.fk(self._urdf(home))[2, 3]))
+        if pose[2, 3] > max(heights) - RISE_TOL_M:
+            return None
+        for z in heights:
+            if pose[2, 3] > z - RISE_TOL_M:
+                continue
+            target = pose.copy()
+            target[2, 3] = z
+            sol = kin.solve(target, seed=q)
+            if sol is not None:
+                up = self.units.to_station(np.degrees(sol.q))
+                return Waypoint({**up, GRIPPER: joints[GRIPPER]}, RISE)
+        return None
+
     def plan(
         self, ctx: CycleContext, joints: dict[str, float]
     ) -> list[Waypoint]:
@@ -262,13 +310,17 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
             self._station(home, joints[GRIPPER]) if home is not None else None
         )
         if ctx.extras.get(GRASPED) and joints[GRIPPER] > g.empty:
-            return self._finish_held(joints, home_targets)
+            return self._finish_held(joints, home, home_targets)
         if (
             not self._homed
             and home_targets is not None
             and not self._at(joints, home_targets)
         ):
-            return [Waypoint(home_targets, CLEAR_VIEW)]
+            rise = self._rise(joints, home)
+            return [
+                *([rise] if rise is not None else []),
+                Waypoint(home_targets, CLEAR_VIEW),
+            ]
         rgb, depth = self.frames()
         bricks = self.detect(rgb, depth)
         color = brick_color(ctx.block.brick if ctx.block else None)
@@ -308,6 +360,7 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
     def _finish_held(
         self,
         joints: dict[str, float],
+        home_deg: Sequence[float] | None,
         home: dict[str, float] | None,
     ) -> list[Waypoint]:
         closed = {GRIPPER: self.gripper.close}
@@ -316,6 +369,11 @@ class DepthPickSkill(_GripChecks, _WaypointSkill):
                 {**_body(joints), **closed}, "close", GRIP_SETTLE_S, self._held
             )
         ]
+        rise = self._rise(joints, home_deg)
+        if rise is not None:
+            rise.targets.update(closed)
+            rise.check = self._held
+            waypoints.append(rise)
         if home is not None:
             waypoints.append(
                 Waypoint({**home, **closed}, HOME, 0.0, self._held)
