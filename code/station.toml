@@ -214,3 +214,6 @@ model = "patchcore" # patchcore | anomalydino
 # default_brick = "red_short"   # model for an unknown brick; unset = fault
 min_confidence = 0.5
 isolate = false     # grey background and reframing like the dataset crops
+# backend = "fusion"  # Marina's YOLO + Anomalib checkpoint; default openvino
+# fusion_config = "~/shalemaro-data/models/marina/fusion.yaml"
+# fusion_stream = "inspection"
