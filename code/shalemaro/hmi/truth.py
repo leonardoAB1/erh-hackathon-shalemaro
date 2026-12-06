@@ -1,18 +1,18 @@
 """What each block really was, for the trial log behind the success rate.
 
-The truth comes from ``--truth`` (a batch of one kind), ``truth.txt`` in
-the monitor folder (read every cycle), or the operator's good/bad buttons
-on the HMI for the last finished block (``set_truth``). Each makes one row
-in ``trials.csv``; the operator's row for a block overrides an earlier
-row for it (same ``start_utc``) when the metrics are read.
+One source of truth: ``truth.txt`` in the monitor folder, read every
+cycle, else ``--truth`` (a batch of one kind). The HMI's truth buttons
+(``set_truth``) write that same file, so every block logged after a click
+gets its truth, and ``trials.csv`` and the scorecard agree.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
-from shalemaro.bench.trials import BAD, GOOD, OPERATOR_NOTE, Trial, log_trial
+from shalemaro.bench.trials import BAD, GOOD, Trial, log_trial
 from shalemaro.config import CellConfig
-from shalemaro.orchestrator import BOWLS, CycleRecord, TruthLog, log_cycle
+from shalemaro.orchestrator import BOWLS, UNKNOWN_TRUTH, CycleRecord, log_cycle
 
 TRUTH_FILE = "truth.txt"
 """In the monitor folder: ``good`` or ``bad``, the kind of block now in
@@ -75,16 +75,20 @@ def cycle_logger(
     return log
 
 
-def truth_logger(folder: Path, config: CellConfig) -> TruthLog:
-    """Logs the operator's truth for a finished cycle as a trial."""
+@dataclass
+class TruthFile:
+    """``truth.txt`` in ``folder``, falling back to ``default`` (the
+    ``--truth`` flag) while the file does not exist."""
 
-    def log(record: CycleRecord, truth: str, true_type: str) -> bool:
-        trial = trial_from_cycle(record, config, truth, true_type)
-        if trial is None:
-            return False
-        notes = [n for n in (trial.note, OPERATOR_NOTE) if n]
-        trial.note = " ".join(notes)
-        log_trial(trial, folder)
-        return True
+    folder: Path
+    default: str | None = None
 
-    return log
+    def get(self) -> str | None:
+        return read_truth(self.folder, self.default)
+
+    def set(self, truth: str | None) -> None:
+        """Writes ``good`` or ``bad``; None writes ``unknown``, which also
+        overrides ``--truth``."""
+        value = truth if truth in (GOOD, BAD) else UNKNOWN_TRUTH
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / TRUTH_FILE).write_text(f"{value}\n", newline="\n")

@@ -17,8 +17,6 @@ TRIALS_FILE = "trials.csv"
 GOOD = "good"
 BAD = "bad"
 UNKNOWN_TYPE = "unknown"
-OPERATOR_NOTE = "operator"
-"""``Trial.note`` word of a truth the operator gave on the HMI."""
 
 
 @dataclass

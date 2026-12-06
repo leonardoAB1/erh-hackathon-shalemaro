@@ -36,7 +36,6 @@ from shalemaro.bench.timing import STEPS_FILE
 from shalemaro.bench.trials import (
     BAD,
     GOOD,
-    OPERATOR_NOTE,
     TRIALS_FILE,
     UNKNOWN_TYPE,
 )
@@ -265,22 +264,13 @@ def fill_cycles(metrics: Metrics, path: Path) -> float | None:
 
 
 def read_trials(folder: Path) -> list[dict[str, str]]:
-    """Trial rows with a truth and a bowl. A truth the operator gave on the
-    HMI replaces an earlier row for the same block (same ``start_utc``),
-    so a wrong batch truth can be corrected."""
-    rows: list[dict[str, str]] = []
-    for path in sorted(folder.glob(f"{Path(TRIALS_FILE).stem}*.csv")):
-        where: dict[str, int] = {}
-        for row in tail_rows(path, CYCLES_TAIL_BYTES):
-            if not (row.get("truth") and row.get("bowl")):
-                continue
-            start = row.get("start_utc", "")
-            if OPERATOR_NOTE in row.get("note", "").split() and start in where:
-                rows[where[start]] = row
-                continue
-            where[start] = len(rows)
-            rows.append(row)
-    return rows
+    """Trial rows with a truth and a bowl."""
+    return [
+        row
+        for path in sorted(folder.glob(f"{Path(TRIALS_FILE).stem}*.csv"))
+        for row in tail_rows(path, CYCLES_TAIL_BYTES)
+        if row.get("truth") and row.get("bowl")
+    ]
 
 
 def _share(hits: Iterable[bool]) -> float | None:

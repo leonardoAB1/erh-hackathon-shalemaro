@@ -60,23 +60,26 @@ export function bannerAlarm(snapshot: Snapshot | null): Alarm | undefined {
 
 // ------------------------------------------------------ operator truth
 
-/** Good and bad buttons for the last finished block: what it really was,
- * for the escape, overkill and success rates. */
+const TRUTHS = ['good', 'bad', 'unknown'] as const
+const TRUTH_WORDS: Record<(typeof TRUTHS)[number], string> = {
+  good: 'Good',
+  bad: 'Bad',
+  unknown: '?',
+}
+
+/** What the blocks now in the pick area really are. It writes truth.txt,
+ * which the cycle logger reads for trials.csv and the scorecard. */
 function renderTruth(snapshot: Snapshot): void {
-  const last = snapshot.last_block
-  if (!last || !last.bowl) {
-    fieldHtml('truth', '')
-    return
-  }
-  const said = last.verdict ? ANSWER_WORDS[last.verdict] : 'No verdict'
-  const seg = (['good', 'bad'] as const).map((truth) =>
+  const now = snapshot.truth ?? 'unknown'
+  const seg = TRUTHS.map((truth) =>
     `<button type="button" role="radio" data-act="truth"`
-    + ` data-truth="${truth}" aria-checked="${last.truth === truth}">`
-    + `${ANSWER_WORDS[truth]}</button>`).join('')
-  fieldHtml('truth', `<span class="mute" title="Said ${escapeHtml(said)}`
-    + `, went to ${last.bowl}">Block ${last.cycle} was</span>`
-    + `<span class="seg seg-sm" role="radiogroup"`
-    + ` aria-label="What block ${last.cycle} really was">${seg}</span>`)
+    + ` data-truth="${truth}" aria-checked="${now === truth}"`
+    + `${truth === 'unknown' ? ' title="Unknown: no trials logged"' : ''}>`
+    + `${TRUTH_WORDS[truth]}</button>`).join('')
+  fieldHtml('truth', '<span class="mute" title="Logged as the truth of'
+    + ' every block from now on">Blocks are</span>'
+    + '<span class="seg seg-sm" role="radiogroup"'
+    + ` aria-label="What the blocks really are">${seg}</span>`)
 }
 
 // ---------------------------------------------------------- status bar

@@ -32,9 +32,9 @@ from shalemaro.contracts import (
 from shalemaro.detect.result import BAD, GOOD, DefectResult
 from shalemaro.fsm import Step
 from shalemaro.hmi.metrics import MetricsSource, finish
-from shalemaro.hmi.truth import truth_logger
+from shalemaro.hmi.truth import TruthFile, cycle_logger
 from shalemaro.models import DEVICES, Kind, ModelSpec, Registry, Task
-from shalemaro.orchestrator import Orchestrator, Survey, log_cycle, log_timing
+from shalemaro.orchestrator import Orchestrator, Survey, log_timing
 from shalemaro.perception.cameras import Frame, Overlay
 from shalemaro.skills import DONE, RUNNING, CycleContext, SkillStatus, failed
 
@@ -527,11 +527,11 @@ def build_fake(
         config,
         cell,
         fake_skills(rng),
-        on_cycle=partial(log_cycle, out_dir=folder),
+        on_cycle=cycle_logger(folder, config),
         on_timing=partial(log_timing, out_dir=folder),
         on_set_device=lambda model, device: device in DEVICES,
         registry=registry,
         bench=FakeBench(rng),
-        on_truth=truth_logger(folder, config),
+        truth=TruthFile(folder),
     )
     return orchestrator, cell, FakeMetricsSource(folder)

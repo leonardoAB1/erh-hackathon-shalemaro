@@ -14,7 +14,7 @@ Each cycle is logged to ``cycles.csv``. When the truth is known, a trial
 row also goes to ``trials.csv`` for the success rate: ``--truth`` for a
 batch of one kind, or ``truth.txt`` in the monitor folder (``good`` or
 ``bad``), read every cycle, to switch between batches without a restart,
-or the good/bad buttons on the block card for the last finished block.
+or the truth buttons on the HMI, which write that same file.
 """
 
 import argparse
@@ -25,7 +25,7 @@ from pathlib import Path
 from shalemaro.bench.paths import monitor_dir
 from shalemaro.bench.trials import BAD, GOOD
 from shalemaro.config import DEFAULT_CONFIG, CellConfig, load
-from shalemaro.hmi.truth import TRUTH_FILE, cycle_logger, truth_logger
+from shalemaro.hmi.truth import TRUTH_FILE, TruthFile, cycle_logger
 from shalemaro.orchestrator import (
     CycleRecord,
     Orchestrator,
@@ -140,7 +140,7 @@ def main() -> None:
             )
         except StationNotWired as error:
             raise SystemExit(str(error)) from None
-        orchestrator.on_truth = truth_logger(folder, config)
+        orchestrator.truth = TruthFile(folder, args.truth)
         metrics = MetricsSource(folder)
         extra = None
 
