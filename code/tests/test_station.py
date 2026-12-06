@@ -17,9 +17,12 @@ GRIPPER_EMPTY = 3.0
 
 class FakeSession:
     def __init__(self, gripper: float) -> None:
-        self.joints = {"gripper.pos": gripper}
+        self.gripper = gripper
         self.closed = 0
         self.connected = True
+
+    def joints(self) -> dict[str, float]:
+        return {"gripper.pos": self.gripper}
 
     def close(self) -> None:
         self.closed += 1

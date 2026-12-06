@@ -231,7 +231,7 @@ class StationCell:
     def holding_block(self) -> bool:
         from shalemaro.policy.arm import JOINTS
 
-        joints = self.session.joints
+        joints = self.session.joints()
         if not joints:
             raise RuntimeError("no joint state from Studio")
         return joints[JOINTS[-1]] > self.gripper_empty
