@@ -352,7 +352,7 @@ function aprilTag(x: number, y: number, id: number): string {
 /** A round plate from above, as on the table: its flat rim with the lip
  * and the shallow well, its AprilTag lying on the rim, and a Duplo brick
  * per block placed, in a grid at about true size. The plate stays grey:
- * the role comes from the tag, not the colour. Bricks this page did not
+ * the role comes from the tag, not the color. Bricks this page did not
  * see placed are grey. */
 export function tray(count: number, bricks: (string | null)[],
   tag: number | null): string {
